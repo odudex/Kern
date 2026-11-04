@@ -46,6 +46,7 @@ only combination that gets autofocus.
 ## Prerequisites
 
 Kern targets [ESP-IDF v6.1.1](https://docs.espressif.com/projects/esp-idf/en/v6.1.1/esp32p4/get-started/index.html). Install it for the `esp32p4` target:
+NOTE: `nix develop` now provides ESP-IDF `v6.1`, its toolchain, Python tools, and the host tools. This means that `nix` users don't need to follow the following instructions and can skip [here](#developing-on-nix), and then follow [build instructions](#build).
 
 ```bash
 git clone --depth 1 --recurse-submodules --shallow-submodules -b v6.1.1 https://github.com/espressif/esp-idf.git ~/esp/esp-idf
@@ -53,7 +54,9 @@ git clone --depth 1 --recurse-submodules --shallow-submodules -b v6.1.1 https://
 . ~/esp/esp-idf/export.sh
 ```
 
-For formatting, host tests, and the desktop simulator, Nix users can enter the development shell:
+### Developing on nix
+
+Nix users can enter the development shell:
 
 ```bash
 nix develop
