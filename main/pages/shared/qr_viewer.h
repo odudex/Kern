@@ -3,6 +3,9 @@
 
 #include "../../utils/attributes.h"
 #include <lvgl.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 
 /**
  * Create the QR viewer page
@@ -27,6 +30,18 @@ KERN_WARN_UNUSED_RESULT bool
 qr_viewer_page_create_with_format(lv_obj_t *parent, int qr_format,
                                   const char *content, const char *title,
                                   void (*return_cb)(void));
+
+/**
+ * Create the QR viewer page showing binary data as BBQr. The data is copied,
+ * so a density change re-encodes it.
+ * @param hex Hex encoding, else the smaller of compressed and base32
+ * @param density_divisor Each frame holds the QR density divided by this, at
+ * least QR_DENSITY_MIN characters
+ */
+KERN_WARN_UNUSED_RESULT bool
+qr_viewer_page_create_with_binary(lv_obj_t *parent, const uint8_t *data,
+                                  size_t len, bool hex, int density_divisor,
+                                  const char *title, void (*return_cb)(void));
 
 /**
  * Make a widget open the QR viewer fullscreen when tapped (tap again to
