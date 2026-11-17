@@ -8,6 +8,7 @@
 #include "../../ui/theme_widgets.h"
 #include "../../utils/secure_mem.h"
 #include "../../utils/session_cleanup.h"
+#include "bbqr.h"
 #include <inttypes.h>
 #include <lvgl.h>
 #include <stdlib.h>
@@ -40,6 +41,10 @@ static struct {
   lv_timer_t *animation_timer;
   void (*return_callback)(void);
   char *qr_content_copy;
+  uint8_t *bbqr_data; // binary data shown as BBQr, re-encoded per density
+  size_t bbqr_data_len;
+  bool bbqr_hex;
+  int bbqr_density_divisor;
   int qr_source_format;
   bool paused;
   uint16_t qr_density;
@@ -207,11 +212,23 @@ static status_layout_t status_layout(const qr_export_t *source, int w, int h,
   return status;
 }
 
+static BBQrParts *encode_bbqr_data(uint16_t density) {
+  int max_chars = LV_MAX(density / s.bbqr_density_divisor, QR_DENSITY_MIN);
+  return s.bbqr_hex ? bbqr_encode_hex(s.bbqr_data, s.bbqr_data_len,
+                                      BBQR_TYPE_BINARY, max_chars)
+                    : bbqr_encode(s.bbqr_data, s.bbqr_data_len,
+                                  BBQR_TYPE_BINARY, max_chars);
+}
+
 static export_view_t *prepare_view(uint16_t density) {
   export_view_t *v = calloc(1, sizeof(*v));
   if (!v)
     return NULL;
-  v->source = qr_export_create(s.qr_source_format, s.qr_content_copy, density);
+  if (s.bbqr_data)
+    v->source = qr_export_from_bbqr(encode_bbqr_data(density));
+  else
+    v->source =
+        qr_export_create(s.qr_source_format, s.qr_content_copy, density);
   if (!v->source)
     goto fail;
   const char *first = qr_export_frame(v->source, 0);
@@ -524,6 +541,34 @@ bool qr_viewer_page_create_with_format(lv_obj_t *parent, int qr_format,
   return true;
 }
 
+bool qr_viewer_page_create_with_binary(lv_obj_t *parent, const uint8_t *data,
+                                       size_t len, bool hex,
+                                       int density_divisor, const char *title,
+                                       void (*return_cb)(void)) {
+  if (!parent || !data || !len || density_divisor < 1)
+    return false;
+  uint8_t *copy = malloc(len);
+  if (!copy)
+    return false;
+  memcpy(copy, data, len);
+  qr_viewer_page_destroy();
+  session_cleanup_register(qr_viewer_page_destroy);
+  s.bbqr_data = copy;
+  s.bbqr_data_len = len;
+  s.bbqr_hex = hex;
+  s.bbqr_density_divisor = density_divisor;
+  s.qr_source_format = FORMAT_BBQR;
+  s.qr_density = settings_get_qr_density();
+  s.qr_shade = settings_get_qr_shade();
+  s.qr_fps = settings_get_qr_fps();
+  s.return_callback = return_cb;
+  if (!setup_qr_viewer_ui(parent, title)) {
+    qr_viewer_page_destroy();
+    return false;
+  }
+  return true;
+}
+
 void qr_viewer_page_create(lv_obj_t *parent, const char *content,
                            const char *title, void (*return_cb)(void)) {
   if (!qr_viewer_page_create_with_format(parent, FORMAT_NONE, content, title,
@@ -586,6 +631,7 @@ void qr_viewer_page_destroy(void) {
     lv_timer_del(s.controls_timer);
   free_view(s.view);
   SECURE_FREE_STRING(s.qr_content_copy);
+  SECURE_FREE_BUFFER(s.bbqr_data, s.bbqr_data_len);
   if (s.screen)
     lv_obj_del(s.screen);
   secure_memzero(&s, sizeof(s));
