@@ -185,6 +185,7 @@ set(APP_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/psbt_sign.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/psbt_gate.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/musig_psbt.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/nonce_cache.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/psbt_parse.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/psbt_review.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/ss_whitelist.c
