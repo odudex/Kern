@@ -44,7 +44,8 @@ static size_t input_signature_count(const struct wally_psbt *psbt, size_t i) {
  * signing and put back for one input at a time, in its own turn. */
 typedef struct {
   input_ownership_t owner;
-  bool denied; /* policy refused this input */
+  bool denied;      /* policy refused this input */
+  bool sighash_set; /* set_sighash_all gave it SIGHASH_ALL for the pass */
   /* Refused, yet it lists a key another input is signed with. */
   bool lists_signing_key;
   struct wally_map keypaths;
@@ -62,6 +63,21 @@ static void swap_maps(struct wally_map *a, struct wally_map *b) {
 static void swap_key_origins(struct wally_psbt_input *inp, input_plan_t *plan) {
   swap_maps(&inp->keypaths, &plan->keypaths);
   swap_maps(&inp->taproot_leaf_paths, &plan->leaf_paths);
+}
+
+/* BIP375: beside silent payment outputs an input naming no sighash type is
+ * signed with SIGHASH_ALL, not taproot's SIGHASH_DEFAULT. Only the inputs we
+ * sign get the field, for the signing pass only: psbt_sign removes it after. */
+static bool set_sighash_all(struct wally_psbt *psbt, input_plan_t *plan,
+                            size_t num_inputs) {
+  for (size_t i = 0; i < num_inputs; i++) {
+    if (plan[i].denied || psbt->inputs[i].sighash)
+      continue;
+    if (wally_psbt_set_input_sighash(psbt, i, WALLY_SIGHASH_ALL) != WALLY_OK)
+      return false;
+    plan[i].sighash_set = true;
+  }
+  return true;
 }
 
 typedef struct {
@@ -262,6 +278,9 @@ size_t psbt_sign(struct wally_psbt *psbt, bool is_testnet,
   if (!signable_any)
     goto cleanup;
 
+  if (sp_psbt_has_outputs(psbt) && !set_sighash_all(psbt, plan, num_inputs))
+    goto cleanup;
+
   for (size_t i = 0; i < num_inputs; i++)
     swap_key_origins(&psbt->inputs[i], &plan[i]);
 
@@ -345,6 +364,10 @@ size_t psbt_sign(struct wally_psbt *psbt, bool is_testnet,
   }
 
 cleanup:
+  /* The signatures carry their SIGHASH_ALL byte */
+  for (size_t i = 0; i < num_inputs; i++)
+    if (plan[i].sighash_set)
+      wally_psbt_set_input_sighash(psbt, i, 0);
   free(plan);
 
   return signatures_added;
