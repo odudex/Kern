@@ -9,7 +9,6 @@
 
 #include "../../core/descriptor_validator.h"
 #include <bip377.h>
-#include <wally_psbt.h>
 
 // The error a request that fails to decode with `status` answers with:
 // version 0 is reserved, any other one parses as the version Kern knows, where
@@ -39,62 +38,6 @@ bip_flow_register_error(descriptor_validation_result_t result) {
     return BIP377_RESPONSE_ERROR_DESCRIPTOR_REGISTRATION_FAILED;
   }
 }
-// The error a descriptor body needing a capability Kern does not advertise
-// answers with, 0 when Kern takes it: a musig() key gets 0x0E
-static inline uint8_t
-bip_flow_descriptor_body_error(const bip377_descriptor_body *body) {
-  if (!body || body->tag == BIP377_DESCRIPTOR_SP_KEYS)
-    return 0;
-  // A wallet policy names its musig() keys in the policy, as musig(@0,@1)
-  const char *text = body->tag == BIP377_DESCRIPTOR_BIP380
-                         ? body->value.bip380
-                         : body->value.bip388.policy;
-  return text && strstr(text, "musig(")
-             ? BIP377_RESPONSE_ERROR_UNSUPPORTED_OPERATION
-             : 0;
-}
-
-// The error a request needing a capability Kern does not advertise answers
-// with, 0 when Kern takes it: a descriptor body
-// bip_flow_descriptor_body_error refuses
-static inline uint8_t
-bip_flow_unsupported_error(const bip377_request *request) {
-  switch (request->message_type) {
-  case BIP377_MESSAGE_REGISTER_DESCRIPTOR:
-    return bip_flow_descriptor_body_error(
-        request->body.register_descriptor.descriptor);
-  case BIP377_MESSAGE_ADDRESS_VERIFICATION:
-    return bip_flow_descriptor_body_error(
-        request->body.verify_address.descriptor);
-  case BIP377_MESSAGE_SIGNING:
-    for (size_t i = 0; i < request->body.sign.descriptors.len; i++) {
-      uint8_t error = bip_flow_descriptor_body_error(
-          request->body.sign.descriptors.ptr[i].body);
-      if (error)
-        return error;
-    }
-    return 0;
-  default:
-    return 0;
-  }
-}
-
-// True for a PSBT needing a capability Kern does not advertise: the BIP-373
-// fields of a MuSig2 key
-static inline bool bip_flow_psbt_is_unsupported(const struct wally_psbt *psbt) {
-  for (size_t i = 0; i < psbt->num_inputs; i++) {
-    const struct wally_psbt_input *in = &psbt->inputs[i];
-    if (in->musig2_pubkeys.num_items || in->musig2_pubnonces.num_items ||
-        in->musig2_partial_sigs.num_items)
-      return true;
-  }
-  for (size_t i = 0; i < psbt->num_outputs; i++) {
-    if (psbt->outputs[i].musig2_pubkeys.num_items)
-      return true;
-  }
-  return false;
-}
-
 void bip_flow_start(lv_obj_t *parent, const uint8_t *data, size_t len,
                     void (*return_cb)(void));
 

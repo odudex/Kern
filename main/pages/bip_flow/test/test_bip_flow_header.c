@@ -189,8 +189,7 @@ static void test_sp_descriptor_request(void) {
       request->message_type == 0x08 &&
       request->body.get_sp_descriptor.account_path.len == 3 &&
       memcmp(request->body.get_sp_descriptor.account_path.ptr, account,
-             sizeof(account)) == 0 &&
-      bip_flow_unsupported_error(request) == 0)
+             sizeof(account)) == 0)
     PASS();
   else
     FAIL("request differs");
@@ -225,157 +224,6 @@ static void test_decode_error(void) {
                       0x00, BIP377_ERR_UNKNOWN_DESCRIPTOR_FORM, 0x02);
 }
 
-/* BIP-377 test vectors of requests carrying a descriptor body */
-static const uint8_t REGISTER_BIP380_REQUEST[] = {
-    0x42, 0x49, 0x50, 0x33, 0x37, 0x37, 0x01, 0x03, 0x00, 0x01, 0x04,
-    0x6d, 0x61, 0x69, 0x6e, 0x01, 0x01, 0x22, 0x77, 0x70, 0x6b, 0x68,
-    0x28, 0x5b, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x2f,
-    0x38, 0x34, 0x68, 0x2f, 0x31, 0x68, 0x2f, 0x30, 0x68, 0x5d, 0x78,
-    0x70, 0x75, 0x62, 0x2f, 0x30, 0x2f, 0x2a, 0x29};
-static const uint8_t REGISTER_SP_KEYS_REQUEST[] = {
-    0x42, 0x49, 0x50, 0x33, 0x37, 0x37, 0x01, 0x03, 0x00, 0x01, 0x04,
-    0x6d, 0x61, 0x69, 0x6e, 0x01, 0x03, 0x73, 0xc5, 0xda, 0x0a, 0x05,
-    0x80, 0x00, 0x01, 0x60, 0x80, 0x00, 0x00, 0x01, 0x80, 0x00, 0x00,
-    0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x05,
-    0x80, 0x00, 0x01, 0x60, 0x80, 0x00, 0x00, 0x01, 0x80, 0x00, 0x00,
-    0x00, 0x80, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00};
-static const uint8_t VERIFY_SP_KEYS_REQUEST[] = {
-    0x42, 0x49, 0x50, 0x33, 0x37, 0x37, 0x01, 0x04, 0x00, 0x01, 0x04,
-    0x6d, 0x61, 0x69, 0x6e, 0x00, 0x01, 0x07, 0x73, 0x70, 0x31, 0x71,
-    0x78, 0x79, 0x7a, 0x01, 0x03, 0x73, 0xc5, 0xda, 0x0a, 0x05, 0x80,
-    0x00, 0x01, 0x60, 0x80, 0x00, 0x00, 0x01, 0x80, 0x00, 0x00, 0x00,
-    0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x05, 0x80,
-    0x00, 0x01, 0x60, 0x80, 0x00, 0x00, 0x01, 0x80, 0x00, 0x00, 0x00,
-    0x80, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
-
-/* A Register Descriptor request for the alias "main" with a FORM 0x01
- * descriptor, laid out as REGISTER_BIP380_REQUEST */
-static size_t register_bip380_request(const char *descriptor, uint8_t *out) {
-  size_t len = strlen(descriptor);
-  memcpy(out, REGISTER_BIP380_REQUEST, 17);
-  out[17] = (uint8_t)len;
-  memcpy(out + 18, descriptor, len);
-  return 18 + len;
-}
-
-/* A Register Descriptor request for the alias "main" with a FORM 0x02 wallet
- * policy of two keys */
-static size_t register_bip388_request(const char *key0, const char *key1,
-                                      const char *policy, uint8_t *out) {
-  const char *strings[] = {key0, key1, policy};
-  size_t off = 16;
-  memcpy(out, REGISTER_BIP380_REQUEST, off);
-  out[off++] = 0x02;
-  out[off++] = 2;
-  for (size_t i = 0; i < 3; i++) {
-    size_t len = strlen(strings[i]);
-    out[off++] = (uint8_t)len;
-    memcpy(out + off, strings[i], len);
-    off += len;
-  }
-  return off;
-}
-
-static void expect_unsupported(const char *name, const uint8_t *message,
-                               size_t len, uint8_t expected) {
-  const bip377_request *request = NULL;
-  void *mem = NULL;
-  TEST(name);
-  if (decode_request(message, len, &mem, &request) != BIP377_OK)
-    FAIL("request does not decode");
-  else if (bip_flow_unsupported_error(request) != expected)
-    FAIL("unexpected error code");
-  else
-    PASS();
-  free(mem);
-}
-
-static void test_unsupported_requests(void) {
-  uint8_t message[160];
-  expect_unsupported("a FORM 0x01 descriptor is taken", REGISTER_BIP380_REQUEST,
-                     sizeof(REGISTER_BIP380_REQUEST), 0x00);
-  expect_unsupported("FORM 0x03 silent payment keys are taken to register",
-                     REGISTER_SP_KEYS_REQUEST, sizeof(REGISTER_SP_KEYS_REQUEST),
-                     0x00);
-  expect_unsupported("FORM 0x03 silent payment keys are taken to verify an "
-                     "address",
-                     VERIFY_SP_KEYS_REQUEST, sizeof(VERIFY_SP_KEYS_REQUEST),
-                     0x00);
-  expect_unsupported(
-      "a musig() key in a FORM 0x01 descriptor answers unsupported operation",
-      message,
-      register_bip380_request("tr(musig([00000000/86h/1h/0h]xpub,"
-                              "[11111111/86h/1h/0h]xpub)/<0;1>/*)",
-                              message),
-      0x0E);
-  expect_unsupported(
-      "a musig() key in a FORM 0x02 wallet policy answers unsupported "
-      "operation",
-      message,
-      register_bip388_request("[00000000/86h/1h/0h]xpub",
-                              "[11111111/86h/1h/0h]xpub", "tr(musig(@0,@1)/**)",
-                              message),
-      0x0E);
-  expect_unsupported(
-      "a FORM 0x02 wallet policy without musig() is taken", message,
-      register_bip388_request("[00000000/48h/1h/0h/2h]xpub",
-                              "[11111111/48h/1h/0h/2h]xpub",
-                              "wsh(sortedmulti(2,@0/**,@1/**))", message),
-      0x00);
-}
-
-static void expect_psbt(const char *name, const struct wally_psbt *psbt,
-                        bool unsupported) {
-  TEST(name);
-  if (bip_flow_psbt_is_unsupported(psbt) == unsupported)
-    PASS();
-  else
-    FAIL(unsupported ? "PSBT taken" : "PSBT refused");
-}
-
-static void test_unsupported_psbts(void) {
-  struct wally_psbt_input input;
-  struct wally_psbt_output output;
-  struct wally_psbt psbt;
-  /* PSBT_OUT_SP_V0_INFO (BIP-375): the output pays a silent payment address */
-  unsigned char sp_info_key = 0x09;
-  unsigned char other_key = 0x08;
-  struct wally_map_item item = {.key = &other_key, .key_len = 1};
-  memset(&input, 0, sizeof(input));
-  memset(&output, 0, sizeof(output));
-  memset(&psbt, 0, sizeof(psbt));
-  psbt.inputs = &input;
-  psbt.num_inputs = 1;
-  psbt.outputs = &output;
-  psbt.num_outputs = 1;
-
-  output.unknowns.items = &item;
-  output.unknowns.num_items = 1;
-  expect_psbt("a PSBT with another unknown output field is taken", &psbt,
-              false);
-  item.key = &sp_info_key;
-  expect_psbt("a silent payment send is taken", &psbt, false);
-  output.unknowns.num_items = 0;
-
-  unsigned char sp_tweak_key = 0x20; /* PSBT_IN_SP_TWEAK in BIP-376 */
-  struct wally_map_item in_item = {.key = &sp_tweak_key, .key_len = 1};
-  input.unknowns.items = &in_item;
-  input.unknowns.num_items = 1;
-  expect_psbt("a silent payment spend is taken", &psbt, false);
-  input.unknowns.num_items = 0;
-
-  input.musig2_pubkeys.num_items = 1;
-  expect_psbt("an input MuSig2 key answers unsupported operation", &psbt, true);
-  input.musig2_pubkeys.num_items = 0;
-  input.musig2_pubnonces.num_items = 1;
-  expect_psbt("an input MuSig2 pubnonce answers unsupported operation", &psbt,
-              true);
-  input.musig2_pubnonces.num_items = 0;
-  output.musig2_pubkeys.num_items = 1;
-  expect_psbt("an output MuSig2 key answers unsupported operation", &psbt,
-              true);
-}
-
 int main(void) {
   printf("BIP flow request header tests\n");
   printf("=============================\n\n");
@@ -386,8 +234,6 @@ int main(void) {
   test_unregister_malformed();
   test_unregister_response();
   test_sp_descriptor_request();
-  test_unsupported_requests();
-  test_unsupported_psbts();
 
   printf("\nResults: %d failed\n", tests_failed);
   return tests_failed == 0 ? 0 : 1;
