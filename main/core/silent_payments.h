@@ -36,6 +36,10 @@ KERN_WARN_UNUSED_RESULT bool sp_keys_derive(bool is_testnet,
                                             struct sp_keys *out);
 void sp_keys_wipe(struct sp_keys *keys);
 
+// The path of our account key on `branch`: m/352'/coin'/0'/branch'/0
+void sp_account_key_path(bool is_testnet, uint32_t branch,
+                         uint32_t path[SP_PATH_DEPTH]);
+
 // The keys of our spend key's account with `scan_secret` as its scan key, or
 // with ours when NULL.
 // SENSITIVE: wipe with sp_keys_wipe() once used.
