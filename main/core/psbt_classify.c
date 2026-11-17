@@ -1,5 +1,6 @@
 #include "bip32_path.h"
 #include "key.h"
+#include "musig_psbt.h"
 #include "psbt.h"
 #include "psbt_internal.h"
 #include "script_templates.h"
@@ -295,6 +296,14 @@ input_ownership_t psbt_classify_input(const struct wally_psbt *psbt, size_t i,
                               &utxo_script_len))
     return result;
 
+  /* Before the fingerprint match: a participant key's origin is ours but
+   * derives no key of the script. */
+  if (musig_psbt_claim(&psbt->inputs[i].taproot_leaf_paths, utxo_script,
+                       utxo_script_len, &result.claim)) {
+    result.ownership = PSBT_OWNERSHIP_OWNED_SAFE;
+    return result;
+  }
+
   unsigned char our_fp[BIP32_KEY_FINGERPRINT_LEN];
   if (!key_get_fingerprint(our_fp))
     return result;
@@ -424,6 +433,12 @@ output_ownership_t psbt_classify_output(const struct wally_psbt *psbt, size_t i,
   if (!output_script(psbt, i, &out_script, &out_script_len))
     return result;
 
+  if (musig_psbt_claim(&psbt->outputs[i].taproot_leaf_paths, out_script,
+                       out_script_len, &result.source)) {
+    result.ownership = PSBT_OWNERSHIP_OWNED_SAFE;
+    return result;
+  }
+
   unsigned char our_fp[BIP32_KEY_FINGERPRINT_LEN];
   if (!key_get_fingerprint(our_fp))
     return result;
@@ -480,7 +495,7 @@ output_ownership_t psbt_classify_output(const struct wally_psbt *psbt, size_t i,
 bool psbt_claims_share_policy(const claim_t *a, const claim_t *b) {
   if (!a || !b || a->kind != b->kind)
     return false;
-  if (a->kind == CLAIM_REGISTRY)
+  if (a->kind == CLAIM_REGISTRY || a->kind == CLAIM_MUSIG)
     return a->registry.entry && a->registry.entry == b->registry.entry;
   if (a->kind == CLAIM_SILENT_PAYMENT)
     return true;

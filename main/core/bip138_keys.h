@@ -27,8 +27,9 @@ KERN_WARN_UNUSED_RESULT bool bip138_key_from_expression(const char *expr,
                                                         uint8_t xonly_out[32]);
 
 /* Distinct recipient keys of a descriptor, with each key's origin path when
- * origins_out is given. Fails when no key qualifies, more than max_keys do or
- * the descriptor holds a private key. */
+ * origins_out is given. A musig() stands for its participants, which qualify
+ * when a derivation follows the musig() or them. Fails when no key qualifies,
+ * more than max_keys do or the descriptor holds a private key. */
 KERN_WARN_UNUSED_RESULT bool
 bip138_keys_from_descriptor(const struct wally_descriptor *desc,
                             uint8_t *keys_out, bip138_key_origin *origins_out,

@@ -4,6 +4,7 @@
 #include "bip138_keys.h"
 #include "bip32_path.h"
 #include "key.h"
+#include "musig_leaves.h"
 #include "wallet.h"
 #include <stdlib.h>
 #include <string.h>
@@ -205,11 +206,16 @@ bool bip138_backup_encrypt(const char *descriptor, const char *alias,
 bool bip138_backup_encrypt_parsed(const struct wally_descriptor *desc,
                                   const char *alias, uint8_t **blob_out,
                                   size_t *blob_len) {
-  char *descriptor = NULL;
-  if (wally_descriptor_canonicalize(desc, 0, &descriptor) != WALLY_OK)
+  char *canonical = NULL;
+  if (wally_descriptor_canonicalize(desc, 0, &canonical) != WALLY_OK)
+    return false;
+  /* The backup holds the text a leaf musig() was rewritten from */
+  char *descriptor = musig_leaves_restore_alloc(canonical);
+  wally_free_string(canonical);
+  if (!descriptor)
     return false;
   bool ok = encrypt_descriptor(desc, descriptor, alias, blob_out, blob_len);
-  wally_free_string(descriptor);
+  free(descriptor);
   return ok;
 }
 

@@ -268,7 +268,7 @@ int main(void) {
 
     TEST("match order ends after every entry");
     r = registry_match_keypath(kp, n, &cursor, &mi, &cn);
-    if (r != NULL)
+    if (r != NULL || registry_match_order_get(4) != NULL)
       FAIL("expected NULL");
     else
       PASS();

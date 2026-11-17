@@ -92,8 +92,8 @@ KERN_WARN_UNUSED_RESULT bool registry_deregister_at(size_t index);
 /* Adds a session entry for a descriptor descriptor_validate_keyed_parsed
  * accepted, persisting it when `persist`. Takes ownership of `desc`, parsed for
  * the wallet's network, whose first own key (an xpub with a 1 to
- * MAX_KEYPATH_ORIGIN_DEPTH step origin) is `key_index`. Frees `desc` on
- * failure. */
+ * MAX_KEYPATH_ORIGIN_DEPTH step origin, or a musig() with such a participant)
+ * is `key_index`. Frees `desc` on failure. */
 KERN_WARN_UNUSED_RESULT bool
 registry_add_parsed(const char *id, struct wally_descriptor *desc,
                     size_t key_index, storage_location_t loc, bool persist);
@@ -184,6 +184,10 @@ KERN_WARN_UNUSED_RESULT size_t registry_rejected_count(void);
  * generate is claimed by the entry a request names. No-op for an unknown id. */
 void registry_prefer(const char *id);
 void registry_clear_preferred(void);
+/* The entry at `pos` in match order: the preferred entries, then the others,
+ * both in registry order. NULL past the last entry. */
+KERN_WARN_UNUSED_RESULT const registry_entry_t *
+registry_match_order_get(size_t pos);
 /* Next (entry, multipath group), entries in match order, under which
  * `keypath` (fingerprint, then path) is one of the entry's own keys: some own
  * key's origin followed by its child path expanded at that group and some

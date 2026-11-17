@@ -15,6 +15,7 @@
 
 #include "bip32_path.h"
 #include "descriptor_checksum.h"
+#include "descriptor_keys.h"
 #include "descriptor_type.h"
 #include "miniscript_policy.h"
 #include "psbt_internal.h"
@@ -151,32 +152,13 @@ static void complete_validation(descriptor_validation_result_t result) {
 
 void descriptor_validation_cancel(void) { cleanup_context(); }
 
-// Find the first key at or after `start` that carries our fingerprint
-// Returns -1 if not found
-static int find_matching_key_index(const struct wally_descriptor *descriptor,
-                                   uint32_t start) {
+// The first key of the descriptor, a musig() participant included, that
+// carries our fingerprint
+static bool find_own_key(struct wally_descriptor *descriptor,
+                         descriptor_key_ref_t *ref_out) {
   unsigned char wallet_fp[BIP32_KEY_FINGERPRINT_LEN];
-  if (!key_get_fingerprint(wallet_fp)) {
-    return -1;
-  }
-
-  uint32_t num_keys = 0;
-  if (wally_descriptor_get_num_keys(descriptor, &num_keys) != WALLY_OK) {
-    return -1;
-  }
-
-  for (uint32_t i = start; i < num_keys; i++) {
-    unsigned char key_fp[BIP32_KEY_FINGERPRINT_LEN];
-    int ret = wally_descriptor_get_key_origin_fingerprint(
-        descriptor, i, key_fp, BIP32_KEY_FINGERPRINT_LEN);
-
-    if (ret == WALLY_OK &&
-        memcmp(wallet_fp, key_fp, BIP32_KEY_FINGERPRINT_LEN) == 0) {
-      return (int)i;
-    }
-  }
-
-  return -1;
+  return key_get_fingerprint(wallet_fp) &&
+         descriptor_key_find(descriptor, wallet_fp, ref_out);
 }
 
 static bool key_is_raw(const struct wally_descriptor *descriptor,
@@ -185,6 +167,29 @@ static bool key_is_raw(const struct wally_descriptor *descriptor,
   return wally_descriptor_get_key_features(descriptor, index, &features) ==
              WALLY_OK &&
          (features & WALLY_MS_IS_RAW);
+}
+
+// The xpub of a key expression written "[fingerprint/path]xpub/path", or
+// bare. NULL for a key without "pub" (a raw key).
+static char *extract_xpub_from_key(const char *key_str) {
+  if (!key_str)
+    return NULL;
+  const char *start = key_str;
+  if (start[0] == '[') {
+    const char *close = strchr(start, ']');
+    if (!close)
+      return NULL;
+    start = close + 1;
+  }
+  size_t len = strcspn(start, "/),<");
+  if (len < 4 || memcmp(start + 1, "pub", 3) != 0)
+    return NULL;
+  char *xpub = malloc(len + 1);
+  if (xpub) {
+    memcpy(xpub, start, len);
+    xpub[len] = '\0';
+  }
+  return xpub;
 }
 
 static bool descriptor_has_private_key(const struct wally_descriptor *desc) {
@@ -309,13 +314,22 @@ static bool tr_has_script_tree(const struct wally_descriptor *descriptor) {
   return (features & WALLY_MS_IS_TAPSCRIPT) != 0;
 }
 
-/* True if the tr() internal key (index 0) carries key-origin info ([fp/path]).
- * An origin-bearing key is attributable to a participant; a bare key without
- * one can only be trusted if it is a known NUMS point. */
+/* True if the tr() internal key (index 0) carries key-origin info ([fp/path]),
+ * for a musig() internal key when every participant does. An origin-bearing key
+ * is attributable to a participant; a bare key without one can only be trusted
+ * if it is a known NUMS point. */
 static bool tr_internal_key_has_origin(struct wally_descriptor *descriptor) {
   unsigned char fp[BIP32_KEY_FINGERPRINT_LEN];
-  return wally_descriptor_get_key_origin_fingerprint(descriptor, 0, fp,
-                                                     sizeof(fp)) == WALLY_OK;
+  size_t participants = descriptor_key_musig_participants(descriptor, 0);
+  descriptor_key_ref_t ref = {.index = 0,
+                              .participant = DESCRIPTOR_KEY_NOT_MUSIG};
+  if (participants == 0)
+    return descriptor_key_origin_fingerprint(descriptor, ref, fp);
+  for (ref.participant = 0; ref.participant < participants; ref.participant++) {
+    if (!descriptor_key_origin_fingerprint(descriptor, ref, fp))
+      return false;
+  }
+  return true;
 }
 
 /* Reject a tr() script-tree descriptor whose internal (key-path) key is a bare
@@ -361,6 +375,52 @@ static const char *descriptor_script_type(const struct wally_descriptor *desc) {
   return descriptor_type_get(desc, &type) ? descriptor_type_name(type) : NULL;
 }
 
+/* A musig() key shows as one entry: our fingerprint and participant xpub when
+ * we are a participant, the first participant's otherwise, and the
+ * participants' fingerprints in place of a derivation path. A participant
+ * without an origin shows as N/A, as a bare key does. */
+static void extract_musig_key_info(struct wally_descriptor *descriptor,
+                                   uint32_t index, uint32_t slot,
+                                   descriptor_info_t *info) {
+  char *derivation = info->keys[slot].derivation;
+  const size_t derivation_size = sizeof(info->keys[slot].derivation);
+  size_t participants = descriptor_key_musig_participants(descriptor, index);
+  unsigned char wallet_fp[BIP32_KEY_FINGERPRINT_LEN];
+  bool have_wallet_fp = key_get_fingerprint(wallet_fp);
+  descriptor_key_ref_t shown = {.index = index, .participant = 0};
+  char shown_fp[9] = "N/A";
+  size_t off = (size_t)snprintf(derivation, derivation_size, "musig(");
+  for (size_t p = 0; p < participants; p++) {
+    descriptor_key_ref_t ref = {.index = index, .participant = p};
+    unsigned char fp[BIP32_KEY_FINGERPRINT_LEN];
+    char fp_hex[9] = "N/A";
+    bool has_fp = descriptor_key_origin_fingerprint(descriptor, ref, fp);
+    if (has_fp)
+      snprintf(fp_hex, sizeof(fp_hex), "%02X%02X%02X%02X", fp[0], fp[1], fp[2],
+               fp[3]);
+    if (p == 0 ||
+        (has_fp && have_wallet_fp && memcmp(fp, wallet_fp, sizeof(fp)) == 0)) {
+      shown = ref;
+      memcpy(shown_fp, fp_hex, sizeof(shown_fp));
+    }
+    if (off < derivation_size)
+      off += (size_t)snprintf(derivation + off, derivation_size - off, "%s%s",
+                              p ? "," : "", fp_hex);
+  }
+  if (off < derivation_size)
+    snprintf(derivation + off, derivation_size - off, ")");
+  info->musig_participants += (uint32_t)participants;
+
+  memcpy(info->keys[slot].fingerprint_hex, shown_fp, sizeof(shown_fp));
+  char *key_str = descriptor_key_string_alloc(descriptor, shown);
+  char *xpub = extract_xpub_from_key(key_str);
+  wally_free_string(key_str);
+  if (xpub) {
+    snprintf(info->keys[slot].xpub, sizeof(info->keys[slot].xpub), "%s", xpub);
+    free(xpub);
+  }
+}
+
 bool descriptor_info_extract(struct wally_descriptor *descriptor,
                              const char *descriptor_str, int our_key_index,
                              descriptor_info_t *info) {
@@ -396,6 +456,10 @@ bool descriptor_info_extract(struct wally_descriptor *descriptor,
       first = letters[prev] != k;
     if (!first)
       continue;
+    if (descriptor_key_is_musig(descriptor, e)) {
+      extract_musig_key_info(descriptor, e, k, info);
+      continue;
+    }
 
     // Fingerprint
     unsigned char fp[BIP32_KEY_FINGERPRINT_LEN];
@@ -441,6 +505,8 @@ void descriptor_info_policy_name(const descriptor_info_t *info, char *out,
   if (info->is_miniscript)
     snprintf(out, out_len, "Miniscript (%u key%s)", info->num_keys,
              info->num_keys == 1 ? "" : "s");
+  else if (info->num_keys == 1 && info->musig_participants)
+    snprintf(out, out_len, "MuSig2 (%u keys)", info->musig_participants);
   else if (info->is_multisig)
     snprintf(out, out_len, "%s %u of %u",
              info->is_sorted ? "sortedmulti" : "multi", info->threshold,
@@ -623,19 +689,18 @@ static bool raw_key_matches(const char *hex, const struct ext_key *ours) {
   return len == EC_PUBLIC_KEY_LEN && memcmp(pub, ours->pub_key, len) == 0;
 }
 
-/* Our key at key_index's origin path must be the descriptor's key; a raw key's
+/* Our key at `ref`'s origin path must be the descriptor's key; a raw key's
  * origin is its full path. A matching fingerprint alone is
- * attacker-controllable text. */
+ * attacker-controllable text. `registry_key` marks the first own key, which
+ * the registry records. */
 static descriptor_validation_result_t
-verify_own_key(const struct wally_descriptor *descriptor, int key_index,
-               bool registry_key) {
-  uint32_t features = 0;
-  char *path_str = NULL;
-  if (wally_descriptor_get_key_features(descriptor, key_index, &features) !=
-          WALLY_OK ||
-      wally_descriptor_get_key_origin_path_str(descriptor, (uint32_t)key_index,
-                                               &path_str) != WALLY_OK ||
-      !path_str)
+verify_own_key(const struct wally_descriptor *descriptor,
+               descriptor_key_ref_t ref, bool registry_key) {
+  bool participant = ref.participant != DESCRIPTOR_KEY_NOT_MUSIG;
+  /* A participant is an xpub; a raw one fails the xpub match below */
+  bool raw = !participant && key_is_raw(descriptor, ref.index);
+  char *path_str = descriptor_key_origin_path_alloc(descriptor, ref);
+  if (!path_str)
     return VALIDATION_INTERNAL_ERROR;
   uint32_t path[KEY_MAX_DERIVATION_DEPTH] = {0};
   size_t depth = 0;
@@ -643,7 +708,6 @@ verify_own_key(const struct wally_descriptor *descriptor, int key_index,
       path_str[0] == '\0' ||
       bip32_path_parse(path_str, path, &depth, KEY_MAX_DERIVATION_DEPTH);
   wally_free_string(path_str);
-  bool raw = (features & WALLY_MS_IS_RAW) != 0;
   /* The registry matches the first own key to a PSBT keypath, which holds
    * MAX_KEYPATH_ORIGIN_DEPTH origin steps and the child path a raw key lacks.
    * Refuse before any dialog. */
@@ -651,33 +715,55 @@ verify_own_key(const struct wally_descriptor *descriptor, int key_index,
       (registry_key && (raw || depth == 0 || depth > MAX_KEYPATH_ORIGIN_DEPTH)))
     return VALIDATION_UNSUPPORTED_KEY_ORIGIN;
 
-  char *key_str = NULL;
+  /* libwally lists a plain key bare; a participant may carry its origin and
+   * path */
+  char *key_str = descriptor_key_string_alloc(descriptor, ref);
+  char *bare = participant ? extract_xpub_from_key(key_str) : NULL;
   struct ext_key *ours = NULL;
-  if (wally_descriptor_get_key(descriptor, key_index, &key_str) != WALLY_OK ||
+  if (!key_str || (participant && !bare) ||
       !key_get_derived_key_components(path, depth, &ours)) {
     wally_free_string(key_str);
-    return VALIDATION_INTERNAL_ERROR;
+    free(bare);
+    return key_str && participant && !bare ? VALIDATION_PARSE_ERROR
+                                           : VALIDATION_INTERNAL_ERROR;
   }
-  bool match =
-      raw ? raw_key_matches(key_str, ours) : xpub_matches(key_str, ours);
+  bool match = raw ? raw_key_matches(key_str, ours)
+                   : xpub_matches(participant ? bare : key_str, ours);
   bip32_key_free(ours);
   wally_free_string(key_str);
+  free(bare);
   if (!match)
     ESP_LOGE(TAG, "XPub mismatch");
   return match ? VALIDATION_SUCCESS : VALIDATION_XPUB_MISMATCH;
 }
 
-/* Verify every key carrying our fingerprint, not just the first: the UI shows
- * each of them as the wallet's. */
+/* Verify every key carrying our fingerprint, musig() participants included,
+ * not just the first: the UI shows each of them as the wallet's. */
 static descriptor_validation_result_t
 verify_own_keys(const struct wally_descriptor *descriptor) {
-  int first = find_matching_key_index(descriptor, 0);
-  for (int i = first; i >= 0;
-       i = find_matching_key_index(descriptor, (uint32_t)i + 1)) {
-    descriptor_validation_result_t result =
-        verify_own_key(descriptor, i, i == first);
-    if (result != VALIDATION_SUCCESS)
-      return result;
+  unsigned char wallet_fp[BIP32_KEY_FINGERPRINT_LEN];
+  uint32_t num_keys = 0;
+  if (!key_get_fingerprint(wallet_fp) ||
+      wally_descriptor_get_num_keys(descriptor, &num_keys) != WALLY_OK)
+    return VALIDATION_INTERNAL_ERROR;
+  bool first = true;
+  for (uint32_t i = 0; i < num_keys; i++) {
+    descriptor_key_ref_t ref = {.index = i,
+                                .participant = DESCRIPTOR_KEY_NOT_MUSIG};
+    size_t participants = descriptor_key_musig_participants(descriptor, i);
+    for (size_t p = 0; p < (participants ? participants : 1); p++) {
+      unsigned char fp[BIP32_KEY_FINGERPRINT_LEN];
+      if (participants)
+        ref.participant = p;
+      if (!descriptor_key_origin_fingerprint(descriptor, ref, fp) ||
+          memcmp(fp, wallet_fp, sizeof(fp)) != 0)
+        continue;
+      descriptor_validation_result_t result =
+          verify_own_key(descriptor, ref, first);
+      if (result != VALIDATION_SUCCESS)
+        return result;
+      first = false;
+    }
   }
   return VALIDATION_SUCCESS;
 }
@@ -820,12 +906,9 @@ descriptor_validate_keyed_parsed(const char *descriptor_str,
     return result;
 
   result = static_checks(descriptor);
-  int key_index = -1;
-  if (result == VALIDATION_SUCCESS) {
-    key_index = find_matching_key_index(descriptor, 0);
-    if (key_index < 0)
-      result = VALIDATION_FINGERPRINT_NOT_FOUND;
-  }
+  descriptor_key_ref_t key;
+  if (result == VALIDATION_SUCCESS && !find_own_key(descriptor, &key))
+    result = VALIDATION_FINGERPRINT_NOT_FOUND;
   if (result == VALIDATION_SUCCESS)
     result = verify_own_keys(descriptor);
   if (result != VALIDATION_SUCCESS) {
@@ -834,7 +917,7 @@ descriptor_validate_keyed_parsed(const char *descriptor_str,
   }
   *descriptor_out = descriptor;
   if (key_index_out)
-    *key_index_out = key_index;
+    *key_index_out = (int)key.index;
   return result;
 }
 
@@ -890,8 +973,8 @@ void descriptor_validate_and_load_persistent(
   current_ctx->confirm_cb = confirm_cb;
   current_ctx->id_loc_cb = id_loc_cb;
 
-  int key_index = find_matching_key_index(descriptor, 0);
-  if (key_index < 0) {
+  descriptor_key_ref_t key;
+  if (!find_own_key(descriptor, &key)) {
     ESP_LOGE(TAG, "Wallet fingerprint not found in descriptor");
     wally_descriptor_free(descriptor);
     complete_validation(VALIDATION_FINGERPRINT_NOT_FOUND);
@@ -911,7 +994,7 @@ void descriptor_validate_and_load_persistent(
   if (!id_loc_cb && !checksum_and_dedup(descriptor))
     return;
 
-  show_keyed_info(descriptor, key_index);
+  show_keyed_info(descriptor, (int)key.index);
 }
 
 // Watch-only: extract info and show the "Load?" dialog, skipping the xpub

@@ -609,6 +609,10 @@ static registry_entry_t *match_order_entry(size_t pos) {
   return NULL;
 }
 
+const registry_entry_t *registry_match_order_get(size_t pos) {
+  return match_order_entry(pos);
+}
+
 registry_entry_t *registry_match_keypath(const uint8_t *keypath,
                                          size_t keypath_len,
                                          registry_match_cursor_t *cursor,

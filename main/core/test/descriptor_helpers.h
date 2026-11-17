@@ -3,6 +3,7 @@
 #ifndef DESCRIPTOR_HELPERS_H
 #define DESCRIPTOR_HELPERS_H
 
+#include "../descriptor_keys.h"
 #include "../descriptor_validator.h"
 #include "../key.h"
 #include "../registry.h"
@@ -28,17 +29,13 @@ static inline bool registry_add_from_string(const char *id, const char *text,
                                             storage_location_t loc,
                                             bool persist) {
   struct wally_descriptor *desc = NULL;
-  unsigned char ours[BIP32_KEY_FINGERPRINT_LEN], fp[BIP32_KEY_FINGERPRINT_LEN];
-  uint32_t num_keys = 0;
+  unsigned char ours[BIP32_KEY_FINGERPRINT_LEN];
+  descriptor_key_ref_t key;
   if (key_get_fingerprint(ours) &&
       wallet_descriptor_parse(text, NULL, wallet_wally_network(), &desc) ==
           WALLY_OK &&
-      wally_descriptor_get_num_keys(desc, &num_keys) == WALLY_OK)
-    for (uint32_t i = 0; i < num_keys; i++)
-      if (wally_descriptor_get_key_origin_fingerprint(desc, i, fp,
-                                                      sizeof(fp)) == WALLY_OK &&
-          memcmp(fp, ours, sizeof(fp)) == 0)
-        return registry_add_parsed(id, desc, i, loc, persist);
+      descriptor_key_find(desc, ours, &key))
+    return registry_add_parsed(id, desc, key.index, loc, persist);
   wally_descriptor_free(desc);
   return false;
 }

@@ -118,9 +118,13 @@ static size_t input_signing_paths(const input_ownership_t *own,
     return count;
   }
 
-  add_signing_path(paths, &count, own->claim.derived_path,
-                   own->claim.derived_path_len);
-  if (own->claim.kind != CLAIM_REGISTRY || !own->claim.registry.entry)
+  /* A CLAIM_MUSIG names no key of its own: its participant keys are signed
+   * by musig_psbt.c, and only the descriptor's other own keys here. */
+  if (own->claim.kind != CLAIM_MUSIG)
+    add_signing_path(paths, &count, own->claim.derived_path,
+                     own->claim.derived_path_len);
+  if ((own->claim.kind != CLAIM_REGISTRY && own->claim.kind != CLAIM_MUSIG) ||
+      !own->claim.registry.entry)
     return count;
   const registry_entry_t *e = own->claim.registry.entry;
   for (size_t k = 0; k < e->num_own_keys; k++) {
@@ -306,7 +310,9 @@ size_t psbt_sign(struct wally_psbt *psbt, bool is_testnet,
 
     signing_path_t paths[REGISTRY_MAX_OWN_KEYS];
     size_t num_paths = input_signing_paths(&plan[i].owner, paths);
-    if (!num_paths)
+    /* A musig() key of ours is signed by musig_psbt.c, so a MuSig2 input may
+     * hold no other key of ours. */
+    if (!num_paths && plan[i].owner.claim.kind != CLAIM_MUSIG)
       ESP_LOGE(TAG, "Invalid signing path for input %zu", i);
 
     struct ext_key *keys[REGISTRY_MAX_OWN_KEYS] = {0};

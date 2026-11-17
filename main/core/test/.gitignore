@@ -49,3 +49,4 @@ test_silentpayments
 test_dleq
 test_sp_keys
 test_sp_psbt
+test_musig_psbt
