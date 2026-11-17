@@ -7,7 +7,7 @@
 #include "../utils/secure_mem.h"
 #include "../utils/text_file.h"
 #include "kef.h"
-#include "kern_wally.h"
+#include "psbt.h"
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -107,7 +107,7 @@ void payload_classify_text(const char *data, size_t len,
     }
 
     /* 2. PSBT (base64) */
-    if (kern_psbt_from_base64(data, 0, &out->psbt) == WALLY_OK) {
+    if (psbt_parse_base64(data, &out->psbt)) {
       out->kind = PAYLOAD_KIND_PSBT;
       out->psbt_is_base64 = true;
       return;

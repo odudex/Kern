@@ -3,6 +3,7 @@
 #include "psbt.h"
 #include "psbt_internal.h"
 #include "script_templates.h"
+#include "sp_psbt.h"
 #include "wallet.h"
 #include <string.h>
 #include <wally_address.h>
@@ -282,6 +283,12 @@ input_ownership_t psbt_classify_input(const struct wally_psbt *psbt, size_t i,
                                       bool is_testnet) {
   input_ownership_t result = {0};
 
+  if (sp_psbt_input_is_ours(psbt, i, is_testnet)) {
+    result.ownership = PSBT_OWNERSHIP_OWNED_SAFE;
+    result.claim.kind = CLAIM_SILENT_PAYMENT;
+    return result;
+  }
+
   unsigned char utxo_script[34];
   size_t utxo_script_len = 0;
   if (!psbt_input_utxo_script(psbt, i, utxo_script, sizeof(utxo_script),
@@ -389,6 +396,15 @@ output_ownership_t psbt_classify_output(const struct wally_psbt *psbt, size_t i,
                                         bool is_testnet) {
   output_ownership_t result = {0};
 
+  sp_output_ownership_t sp_ownership =
+      sp_psbt_output_ownership(psbt, i, is_testnet);
+  if (sp_ownership != SP_OUTPUT_FOREIGN) {
+    result.ownership = PSBT_OWNERSHIP_OWNED_SAFE;
+    result.source.kind = CLAIM_SILENT_PAYMENT;
+    result.source.silent_payment.is_change = sp_ownership == SP_OUTPUT_CHANGE;
+    return result;
+  }
+
   const unsigned char *out_script = NULL;
   size_t out_script_len = 0;
   if (!output_script(psbt, i, &out_script, &out_script_len))
@@ -452,6 +468,8 @@ bool psbt_claims_share_policy(const claim_t *a, const claim_t *b) {
     return false;
   if (a->kind == CLAIM_REGISTRY)
     return a->registry.entry && a->registry.entry == b->registry.entry;
+  if (a->kind == CLAIM_SILENT_PAYMENT)
+    return true;
   return a->whitelist.purpose == b->whitelist.purpose &&
          a->whitelist.coin == b->whitelist.coin &&
          a->whitelist.account == b->whitelist.account;

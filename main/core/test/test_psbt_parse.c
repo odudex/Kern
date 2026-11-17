@@ -9,12 +9,15 @@
  */
 
 #include "core/psbt.h"
+#include "core/wallet.h"
 
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <wally_core.h>
 #include <wally_psbt.h>
+
+wallet_network_t wallet_get_network(void) { return WALLET_NETWORK_MAINNET; }
 
 static int tests_run = 0;
 static int tests_failed = 0;

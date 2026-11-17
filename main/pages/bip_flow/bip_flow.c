@@ -1108,8 +1108,10 @@ static void answer_signatures(const struct wally_psbt *psbt) {
 }
 
 static void answer_psbt(struct wally_psbt *psbt) {
-  if (ctx.request->body.sign.accept_trimmed)
-    psbt_trim(psbt);
+  if (ctx.request->body.sign.accept_trimmed && !psbt_trim(psbt)) {
+    show_error_response(BIP377_RESPONSE_ERROR_INTERNAL, "PSBT encode failed");
+    return;
+  }
   size_t signed_len = 0;
   uint8_t *signed_bytes = NULL;
   bool encoded = wally_psbt_get_length(psbt, 0, &signed_len) == WALLY_OK &&

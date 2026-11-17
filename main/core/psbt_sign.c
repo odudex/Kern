@@ -2,6 +2,7 @@
 #include "key.h"
 #include "psbt.h"
 #include "psbt_internal.h"
+#include "sp_psbt.h"
 #include <esp_log.h>
 #include <stdlib.h>
 #include <string.h>
@@ -271,6 +272,19 @@ size_t psbt_sign(struct wally_psbt *psbt, bool is_testnet,
     if (plan[i].denied)
       continue;
 
+    if (plan[i].owner.claim.kind == CLAIM_SILENT_PAYMENT) {
+      bool signed_ok = sp_psbt_sign_input(psbt, i, is_testnet);
+      if (signed_ok)
+        signatures_added++;
+      else
+        ESP_LOGE(TAG, "Failed to sign silent payment input %zu", i);
+      if (result) {
+        result->attempted++;
+        result->signed_ok += signed_ok;
+      }
+      continue;
+    }
+
     signing_path_t paths[REGISTRY_MAX_OWN_KEYS];
     size_t num_paths = input_signing_paths(&plan[i].owner, paths);
     if (!num_paths)
@@ -367,23 +381,21 @@ static bool input_has_key_hash(const struct wally_psbt_input *in) {
   return false;
 }
 
-/* Trimmed in place of what only a signer needs and the coordinator still
- * holds: previous transactions, key origins, taproot internal keys, output
- * scripts and unknown fields. What a finalizer needs stays, so the result
- * finalizes on its own as well as combined with the PSBT that was sent: a
- * previous transaction that is the only record of the script and amount an
- * input spends, leaf scripts under a script-path signature, and key origins
- * beside a key hash, where a finalizer finds the public key it stands for.
- * The transaction stays in the version the PSBT came in: a v2 PSBT carries it
- * in its inputs and outputs, sequences and required locktimes included, and
- * its tx-modifiable flags as the signer rules left them. Nothing is
- * allocated, so nothing can fail. */
-void psbt_trim(struct wally_psbt *psbt) {
+/* Trimmed in place of what only a signer needs and the coordinator still holds:
+ * previous transactions, key origins, taproot internal keys, output scripts and
+ * unknown fields, the silent payment ones aside. What a finalizer needs stays,
+ * so the result finalizes on its own as well as combined with the PSBT that was
+ * sent: a previous transaction that is the only record of the script and amount
+ * an input spends, leaf scripts under a script-path signature, and key origins
+ * beside a key hash, where a finalizer finds the public key it stands for. The
+ * transaction stays in the version the PSBT came in: a v2 PSBT carries it in
+ * its inputs and outputs, sequences and required locktimes included, and its
+ * tx-modifiable flags as the signer rules left them. */
+bool psbt_trim(struct wally_psbt *psbt) {
   if (!psbt)
-    return;
+    return false;
 
   wally_map_clear(&psbt->global_xpubs);
-  wally_map_clear(&psbt->unknowns);
 
   for (size_t i = 0; i < psbt->num_inputs; i++) {
     struct wally_psbt_input *in = &psbt->inputs[i];
@@ -397,7 +409,6 @@ void psbt_trim(struct wally_psbt *psbt) {
       wally_map_clear(&in->taproot_leaf_hashes);
       wally_map_clear(&in->taproot_leaf_paths);
     }
-    wally_map_clear(&in->unknowns);
   }
 
   for (size_t i = 0; i < psbt->num_outputs; i++) {
@@ -409,6 +420,6 @@ void psbt_trim(struct wally_psbt *psbt) {
     wally_map_clear(&out->taproot_leaf_hashes);
     wally_map_clear(&out->taproot_leaf_paths);
     wally_map_clear(&out->taproot_tree);
-    wally_map_clear(&out->unknowns);
   }
+  return sp_psbt_trim_unknowns(psbt);
 }

@@ -35,6 +35,7 @@ typedef struct {
   psbt_output_type_t type;
   uint64_t value;
   char *address;
+  char *sp_address; /* sp1 address of a silent payment output, else NULL */
   uint32_t address_index;
   bool change_chain; /* owned output on its wallet's change chain */
   bool is_dust;      /* below the relay dust threshold for its script type */
