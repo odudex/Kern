@@ -1,5 +1,6 @@
 #include "bip_flow.h"
 
+#include "../../core/address_match.h"
 #include "../../core/bip32_path.h"
 #include "../../core/key.h"
 #include "../../core/registry.h"
@@ -8,6 +9,10 @@
 #include "../../project.h"
 #include "../../qr/parser.h"
 #include "../../ui/dialog.h"
+#include "../../ui/oneshot.h"
+#include "../../ui/qr_widget.h"
+#include "../../ui/theme.h"
+#include "../../ui/theme_widgets.h"
 #include "../../utils/secure_mem.h"
 #include "../../utils/session_cleanup.h"
 #include "../shared/descriptor_loader.h"
@@ -15,11 +20,13 @@
 #include "bip388.h"
 #include <bip377.h>
 #include <esp_app_desc.h>
+#include <inttypes.h>
 #include <sdkconfig.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <wally_address.h>
 #include <wally_bip32.h>
 #include <wally_core.h>
 #include <wally_descriptor.h>
@@ -50,6 +57,33 @@ typedef struct {
 } bip_flow_ctx_t;
 
 static bip_flow_ctx_t ctx;
+// The verified address and its BIP-321 URI, both from malloc()
+static char *pending_verified_address = NULL;
+static char *pending_verified_uri = NULL;
+// What the verified address is, shown under the title
+static char pending_verify_caption[REGISTRY_ID_MAX_LEN + 32];
+static lv_obj_t *verify_address_detail = NULL;
+static lv_obj_t *verify_address_approve_btn = NULL;
+static ui_oneshot_t approve_enable_timer;
+
+static void destroy_verify_address_detail(void) {
+  ui_oneshot_cancel(&approve_enable_timer);
+  if (verify_address_detail) {
+    lv_obj_del(verify_address_detail);
+    verify_address_detail = NULL;
+  }
+  verify_address_approve_btn = NULL;
+}
+
+static void clear_pending_verify(void) {
+  destroy_verify_address_detail();
+  free(pending_verified_address);
+  pending_verified_address = NULL;
+  free(pending_verified_uri);
+  pending_verified_uri = NULL;
+  pending_verify_caption[0] = '\0';
+}
+
 bool bip_flow_can_handle(const uint8_t *data, size_t len) {
   return bip377_is_message(data, len);
 }
@@ -60,9 +94,10 @@ static void cleanup_request(void) {
   ctx.request = NULL;
 }
 
-// Also the session cleanup
+// Also the session cleanup: a lock deletes the pages under these pointers
 static void bip_flow_cleanup(void) {
   session_cleanup_unregister(bip_flow_cleanup);
+  clear_pending_verify();
   cleanup_request();
 }
 
@@ -128,6 +163,13 @@ static void show_error_response(uint8_t error, const char *message) {
   bip377_response response;
   fill_error_response(&response, error, message);
   show_response(&response);
+}
+
+// Kern keeps its registrations on the device and issues no proof of
+// registration, so a proof it receives is not one of its own
+static void show_foreign_proof_error(void) {
+  show_error_response(BIP377_RESPONSE_ERROR_INVALID_PROOF,
+                      PROJECT_NAME " issues no proof of registration");
 }
 
 static bool wallet_is_testnet(void) {
@@ -551,6 +593,319 @@ static void handle_register(void) {
   free(descriptor);
 }
 
+// The registry entry a request names: the one of `alias`, else one loaded
+// under another name that pays the scripts of `body`. A request's descriptor
+// is never loaded from here: nobody reviewed it, and it could pass another
+// wallet's scripts as this one's. When `body` is supplied, it must parse on
+// the wallet's network and agree with `alias` if `alias` is registered.
+// Returns 0 or the error code to answer with.
+static uint8_t resolve_descriptor(const char *alias,
+                                  const bip377_descriptor_body *body,
+                                  const registry_entry_t **entry_out) {
+  const registry_entry_t *by_alias = registry_find_by_id(alias);
+  *entry_out = NULL;
+  if (!body) {
+    *entry_out = by_alias;
+    return by_alias ? 0 : BIP377_RESPONSE_ERROR_UNKNOWN_DESCRIPTOR_ALIAS;
+  }
+  char *descriptor = request_descriptor_alloc(body);
+  if (!descriptor)
+    return request_descriptor_error(body) == BIP377_RESPONSE_ERROR_INTERNAL
+               ? BIP377_RESPONSE_ERROR_INTERNAL
+               : BIP377_RESPONSE_ERROR_MALFORMED_REQUEST;
+  struct wally_descriptor *parsed = NULL;
+  uint32_t net = wallet_wally_network();
+  if (wallet_descriptor_parse(descriptor, NULL, net, &parsed) != WALLY_OK) {
+    bool other_net = wallet_descriptor_parse(descriptor, NULL,
+                                             wallet_wally_other_network(net),
+                                             &parsed) == WALLY_OK;
+    wally_descriptor_free(parsed);
+    free(descriptor);
+    return other_net ? BIP377_RESPONSE_ERROR_NETWORK_MISMATCH
+                     : BIP377_RESPONSE_ERROR_MALFORMED_REQUEST;
+  }
+  if (by_alias) {
+    bool same = registry_entry_is_descriptor(by_alias, descriptor);
+    wally_descriptor_free(parsed);
+    free(descriptor);
+    if (!same)
+      return BIP377_RESPONSE_ERROR_MALFORMED_REQUEST;
+    *entry_out = by_alias;
+    return 0;
+  }
+  char id[REGISTRY_ID_MAX_LEN];
+  if (registry_session_has_duplicate_scripts(parsed, id, sizeof(id)))
+    *entry_out = registry_find_by_id(id);
+  wally_descriptor_free(parsed);
+  free(descriptor);
+  return *entry_out ? 0 : BIP377_RESPONSE_ERROR_UNKNOWN_DESCRIPTOR_ALIAS;
+}
+
+static void show_descriptor_error(uint8_t error) {
+  const char *msg = "Unknown descriptor alias";
+  if (error == BIP377_RESPONSE_ERROR_NETWORK_MISMATCH)
+    msg = "Descriptor network mismatch";
+  else if (error == BIP377_RESPONSE_ERROR_MALFORMED_REQUEST)
+    msg = "Invalid or mismatched descriptor";
+  else if (error == BIP377_RESPONSE_ERROR_INTERNAL)
+    msg = "Out of memory";
+  show_error_response(error, msg);
+}
+
+// The address at `path`, the path under the descriptor: the position in its
+// <a;b> tuple when it has several paths, then the index when it is ranged
+static bool address_from_entry_path(const registry_entry_t *entry,
+                                    const bip377_path *path, char **out) {
+  uint32_t features = 0;
+  if (wally_descriptor_get_features(entry->desc, &features) != WALLY_OK)
+    return false;
+  bool multipath = entry->num_paths > 1;
+  bool ranged = features & WALLY_MS_IS_RANGED;
+  size_t want = (multipath ? 1 : 0) + (ranged ? 1 : 0);
+  if (path->len != want)
+    return false;
+  for (size_t i = 0; i < want; i++) {
+    if (bip32_path_is_hardened(path->ptr[i]))
+      return false;
+  }
+  uint32_t multi_index = multipath ? path->ptr[0] : 0;
+  uint32_t child_num = ranged ? path->ptr[want - 1] : 0;
+  if (multi_index >= entry->num_paths)
+    return false;
+  return wally_descriptor_to_address(entry->desc, 0, multi_index, child_num, 0,
+                                     out) == WALLY_OK;
+}
+
+// 0 when `given` pays the script of `derived` on the wallet network, else the
+// error to answer: Kern signs for the other network on another setting and
+// never for regtest
+static uint8_t address_error(const char *given, const char *derived) {
+  bool testnet = wallet_is_testnet();
+  uint8_t given_script[ADDRESS_MATCH_SPK_MAX];
+  uint8_t derived_script[ADDRESS_MATCH_SPK_MAX];
+  size_t given_len = 0;
+  size_t derived_len = 0;
+  if (!address_match_decode(given, testnet, given_script, sizeof(given_script),
+                            &given_len))
+    return address_match_decode(given, !testnet, given_script,
+                                sizeof(given_script), &given_len) ||
+                   wally_addr_segwit_to_bytes(given, "bcrt", 0, given_script,
+                                              sizeof(given_script),
+                                              &given_len) == WALLY_OK
+               ? BIP377_RESPONSE_ERROR_NETWORK_MISMATCH
+               : BIP377_RESPONSE_ERROR_ADDRESS_MISMATCH;
+  bool same = address_match_decode(derived, testnet, derived_script,
+                                   sizeof(derived_script), &derived_len) &&
+              given_len == derived_len &&
+              memcmp(given_script, derived_script, given_len) == 0;
+  return same ? 0 : BIP377_RESPONSE_ERROR_ADDRESS_MISMATCH;
+}
+
+static void verify_address_approve_enable_cb(lv_timer_t *timer) {
+  (void)timer;
+  if (verify_address_approve_btn)
+    lv_obj_clear_state(verify_address_approve_btn, LV_STATE_DISABLED);
+}
+
+static void verify_address_cancel_cb(lv_event_t *e) {
+  (void)e;
+  destroy_verify_address_detail();
+  show_error_response(BIP377_RESPONSE_ERROR_USER_DECLINED, "Declined");
+}
+
+static void verify_address_done_cb(lv_event_t *e) {
+  (void)e;
+  destroy_verify_address_detail();
+  bip377_response response;
+  fill_response_header(&response);
+  response.body.address_uri.uri = pending_verified_uri;
+  show_response(&response);
+}
+
+static void show_verify_address_detail(void) {
+  destroy_verify_address_detail();
+
+  int32_t pad = theme_default_padding();
+  int32_t scr_w = theme_screen_width();
+  bool landscape = theme_is_landscape();
+  int32_t square_size = theme_min_dim() * 55 / 100;
+
+  verify_address_detail = lv_obj_create(lv_screen_active());
+  lv_obj_set_size(verify_address_detail, LV_PCT(100), LV_PCT(100));
+  theme_apply_screen(verify_address_detail);
+  lv_obj_set_style_pad_all(verify_address_detail, pad, 0);
+  lv_obj_set_flex_flow(verify_address_detail, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(verify_address_detail, LV_FLEX_ALIGN_CENTER,
+                        LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_gap(verify_address_detail, pad, 0);
+
+  lv_obj_t *title =
+      theme_create_label(verify_address_detail, "Verify Address", false);
+  lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, 0);
+
+  lv_obj_t *caption =
+      theme_create_label(verify_address_detail, pending_verify_caption, true);
+  lv_obj_set_width(caption, LV_PCT(95));
+  lv_label_set_long_mode(caption, LV_LABEL_LONG_WRAP);
+  lv_obj_set_style_text_align(caption, LV_TEXT_ALIGN_CENTER, 0);
+
+  lv_obj_t *content = lv_obj_create(verify_address_detail);
+  lv_obj_remove_style_all(content);
+  lv_obj_set_size(content, LV_PCT(100), LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(content,
+                       landscape ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(content, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                        LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_gap(content, pad, 0);
+  lv_obj_clear_flag(content, LV_OBJ_FLAG_SCROLLABLE);
+
+  char *upper = qr_bech32_to_upper(pending_verified_address);
+  const char *qr_payload = upper ? upper : pending_verified_address;
+  lv_obj_t *qr_container = theme_create_qr_container(content, square_size, 15);
+  qr_create_optimal(qr_container, square_size - 30, qr_payload);
+  qr_viewer_attach_fullscreen(qr_container, qr_payload, "Verify Address");
+  free(upper);
+
+  lv_obj_t *addr_label =
+      theme_create_label(content, pending_verified_address, false);
+  if (landscape)
+    lv_obj_set_width(addr_label, scr_w - 2 * pad - square_size - pad);
+  else
+    lv_obj_set_width(addr_label, LV_PCT(95));
+  lv_label_set_long_mode(addr_label, LV_LABEL_LONG_WRAP);
+  lv_obj_set_style_text_align(addr_label, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_set_style_text_font(addr_label, theme_font_medium(), 0);
+
+  lv_obj_t *btn_row = lv_obj_create(verify_address_detail);
+  lv_obj_remove_style_all(btn_row);
+  lv_obj_set_size(btn_row, LV_PCT(100), LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(btn_row, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(btn_row, LV_FLEX_ALIGN_SPACE_EVENLY,
+                        LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_gap(btn_row, pad, 0);
+  lv_obj_clear_flag(btn_row, LV_OBJ_FLAG_SCROLLABLE);
+
+  lv_obj_t *cancel_btn = lv_btn_create(btn_row);
+  lv_obj_set_flex_grow(cancel_btn, 1);
+  lv_obj_set_height(cancel_btn, LV_SIZE_CONTENT);
+  theme_apply_touch_button(cancel_btn, false);
+  lv_obj_t *cancel_lbl = lv_label_create(cancel_btn);
+  lv_label_set_text(cancel_lbl, "Cancel");
+  lv_obj_center(cancel_lbl);
+  theme_apply_button_label(cancel_lbl, false);
+  lv_obj_set_style_text_color(cancel_lbl, discourage_color(), 0);
+  lv_obj_add_event_cb(cancel_btn, verify_address_cancel_cb, LV_EVENT_CLICKED,
+                      NULL);
+
+  verify_address_approve_btn = lv_btn_create(btn_row);
+  lv_obj_set_flex_grow(verify_address_approve_btn, 1);
+  lv_obj_set_height(verify_address_approve_btn, LV_SIZE_CONTENT);
+  theme_apply_touch_button(verify_address_approve_btn, true);
+  lv_obj_add_state(verify_address_approve_btn, LV_STATE_DISABLED);
+  lv_obj_t *approve_lbl = lv_label_create(verify_address_approve_btn);
+  lv_label_set_text(approve_lbl, "Done");
+  lv_obj_center(approve_lbl);
+  theme_apply_button_label(approve_lbl, false);
+  lv_obj_add_event_cb(verify_address_approve_btn, verify_address_done_cb,
+                      LV_EVENT_CLICKED, NULL);
+  ui_oneshot_start(&approve_enable_timer, verify_address_approve_enable_cb,
+                   500);
+}
+
+// Shows `address` (malloc()ed, taken over) under `caption` for the user to
+// check, then answers with `uri_prefix` and the address
+static void show_verified_address(char *address, const char *uri_prefix,
+                                  const char *caption) {
+  size_t uri_len = strlen(uri_prefix) + strlen(address) + 1;
+  pending_verified_address = address;
+  snprintf(pending_verify_caption, sizeof(pending_verify_caption), "%s",
+           caption);
+  pending_verified_uri = malloc(uri_len);
+  if (!pending_verified_uri) {
+    show_error_response(BIP377_RESPONSE_ERROR_INTERNAL, "Out of memory");
+    return;
+  }
+  snprintf(pending_verified_uri, uri_len, "%s%s", uri_prefix, address);
+  show_verify_address_detail();
+}
+
+// "<alias> receive #7", "<alias> change #3", "<alias> path 2/5": the address
+// `path` names under the descriptor of `entry`, as address_from_entry_path
+// reads it
+static void descriptor_address_caption(const registry_entry_t *entry,
+                                       const bip377_path *path, char *out,
+                                       size_t out_len) {
+  const char *alias = entry->id;
+  bool multipath = entry->num_paths > 1;
+  bool ranged = path->len > (multipath ? 1 : 0);
+  uint32_t position = multipath ? path->ptr[0] : 0;
+  uint32_t index = ranged ? path->ptr[path->len - 1] : 0;
+  const char *branch = NULL;
+  if (multipath && position == 0)
+    branch = "receive";
+  else if (multipath && position == 1)
+    branch = "change";
+
+  if (branch && ranged)
+    snprintf(out, out_len, "%s %s #%" PRIu32, alias, branch, index);
+  else if (branch)
+    snprintf(out, out_len, "%s %s", alias, branch);
+  else if (multipath && ranged)
+    snprintf(out, out_len, "%s path %" PRIu32 "/%" PRIu32, alias, position,
+             index);
+  else if (multipath)
+    snprintf(out, out_len, "%s path %" PRIu32, alias, position);
+  else if (ranged)
+    snprintf(out, out_len, "%s #%" PRIu32, alias, index);
+  else
+    snprintf(out, out_len, "%s", alias);
+}
+
+static void verify_descriptor_address(const bip377_verify_address *req) {
+  const registry_entry_t *entry = NULL;
+  uint8_t error =
+      resolve_descriptor(req->descriptor_alias, req->descriptor, &entry);
+  if (error) {
+    show_descriptor_error(error);
+    return;
+  }
+  char *derived = NULL;
+  if (!address_from_entry_path(entry, &req->derivation_path, &derived) ||
+      !derived) {
+    show_error_response(BIP377_RESPONSE_ERROR_MALFORMED_REQUEST,
+                        "Path does not fit the descriptor");
+    return;
+  }
+  char *address = strdup(derived);
+  wally_free_string(derived);
+  if (!address) {
+    show_error_response(BIP377_RESPONSE_ERROR_INTERNAL, "Out of memory");
+    return;
+  }
+  uint8_t mismatch = req->address ? address_error(req->address, address) : 0;
+  if (mismatch) {
+    free(address);
+    show_error_response(mismatch,
+                        mismatch == BIP377_RESPONSE_ERROR_NETWORK_MISMATCH
+                            ? "Address is for another network"
+                            : "Address mismatch");
+    return;
+  }
+  char caption[sizeof(pending_verify_caption)];
+  descriptor_address_caption(entry, &req->derivation_path, caption,
+                             sizeof(caption));
+  show_verified_address(address, "bitcoin:", caption);
+}
+
+static void handle_verify(void) {
+  const bip377_verify_address *req = &ctx.request->body.verify_address;
+  if (req->proof.ptr) {
+    show_foreign_proof_error();
+    return;
+  }
+  verify_descriptor_address(req);
+}
+
 static void dispatch_request(void) {
   uint8_t unsupported = bip_flow_unsupported_error(ctx.request);
   if (unsupported) {
@@ -573,6 +928,9 @@ static void dispatch_request(void) {
     break;
   case BIP377_MESSAGE_REGISTER_DESCRIPTOR:
     handle_register();
+    break;
+  case BIP377_MESSAGE_ADDRESS_VERIFICATION:
+    handle_verify();
     break;
   default:
     show_error_response(BIP377_RESPONSE_ERROR_UNSUPPORTED_OPERATION,
