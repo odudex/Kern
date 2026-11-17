@@ -2,6 +2,7 @@
 #define DESCRIPTOR_LOADER_H
 
 #include "../../core/descriptor_validator.h"
+#include "../../core/registry.h"
 #include <lvgl.h>
 #include <stdbool.h>
 
@@ -68,6 +69,15 @@ void descriptor_loader_process_string_watch_only(
  */
 void descriptor_loader_show_loaded_menu(const char *session_id,
                                         void (*done_cb)(void));
+
+/**
+ * Ask whether to unregister `entry`: its alias with the review of its
+ * descriptor it was loaded with. False when the review cannot be built;
+ * proceed is then never called.
+ */
+KERN_WARN_UNUSED_RESULT bool descriptor_loader_confirm_unregister(
+    const registry_entry_t *entry,
+    void (*proceed)(bool confirmed, void *user_data));
 
 /**
  * Show a source selection menu for loading descriptors.
