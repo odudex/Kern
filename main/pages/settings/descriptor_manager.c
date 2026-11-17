@@ -488,6 +488,7 @@ static void build_main_menu(void (*return_cb)(void)) {
     return;
 
   bool has_desc = registry_count() > 0;
+  bool has_entries = has_desc || registry_sp_alias_count() > 0;
 
   ui_menu_add_entry(s.main_menu, "Session Descriptors", registered_desc_cb);
   s.idx_registered = 0;
@@ -497,8 +498,8 @@ static void build_main_menu(void (*return_cb)(void)) {
                     load_descriptor_cb);
   s.idx_load = 1;
 
-  /* Disable session descriptor entries when no descriptor is loaded */
-  if (!has_desc) {
+  /* Disable session descriptor entries when nothing is registered */
+  if (!has_entries) {
     ui_menu_set_entry_enabled(s.main_menu, s.idx_registered, false);
   }
 
@@ -516,7 +517,8 @@ static void refresh_menu_visibility(void) {
                                        : "Load Descriptor");
 
     /* Toggle session descriptor actions */
-    ui_menu_set_entry_enabled(s.main_menu, s.idx_registered, has_desc);
+    ui_menu_set_entry_enabled(s.main_menu, s.idx_registered,
+                              has_desc || registry_sp_alias_count() > 0);
   }
 }
 

@@ -7,6 +7,7 @@
 #include "../../core/psbt.h"
 #include "../../core/registry.h"
 #include "../../core/settings.h"
+#include "../../core/silent_payments.h"
 #include "../../core/storage.h"
 #include "../../core/wallet.h"
 #include "../../project.h"
@@ -31,6 +32,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <wally_bip32.h>
 #include <wally_core.h>
 #include <wally_descriptor.h>
@@ -43,6 +45,7 @@
    BIP377_CAPABILITY_BIP388_WALLET_POLICIES |                                  \
    BIP377_CAPABILITY_MINISCRIPT_SEGWIT_V0 |                                    \
    BIP377_CAPABILITY_MINISCRIPT_TAPROOT |                                      \
+   BIP377_CAPABILITY_SILENT_PAYMENT_ACCOUNTS |                                 \
    BIP377_CAPABILITY_UNREGISTER_DESCRIPTOR)
 
 // Largest complete BIP 377 MESSAGE the BBQr transport accepts: hex BBQr takes
@@ -96,6 +99,7 @@ bool bip_flow_can_handle(const uint8_t *data, size_t len) {
 
 static void cleanup_request(void) {
   registry_clear_preferred();
+  registry_sp_clear_named_scan_keys();
   free(ctx.request_mem);
   ctx.request_mem = NULL;
   ctx.request = NULL;
@@ -505,15 +509,16 @@ register_error_message(descriptor_validation_result_t result) {
 }
 
 // The registration status of the request's alias: a descriptor, stored or
-// for the session
+// for the session, or our silent payment account, always stored
 static void answer_registration(void) {
   const char *alias = ctx.request->body.register_descriptor.descriptor_alias;
   const registry_entry_t *entry = registry_find_by_id(alias);
+  bool sp_account = registry_sp_alias_exists(alias);
   bip377_response response;
   fill_response_header(&response);
   response.body.registration.descriptor_alias = alias;
-  response.body.registration.registered = entry != NULL;
-  response.body.registration.stored = entry && entry->persisted;
+  response.body.registration.registered = entry || sp_account;
+  response.body.registration.stored = (entry && entry->persisted) || sp_account;
   show_response(&response);
 }
 
@@ -570,8 +575,9 @@ static bool entry_pays_descriptor(const registry_entry_t *entry,
 static void register_descriptor(const registry_entry_t *entry,
                                 const char *descriptor) {
   const char *alias = ctx.request->body.register_descriptor.descriptor_alias;
-  if (entry &&
-      (entry->persisted || !entry_pays_descriptor(entry, descriptor))) {
+  if ((entry &&
+       (entry->persisted || !entry_pays_descriptor(entry, descriptor))) ||
+      registry_sp_alias_exists(alias)) {
     show_alias_taken_error();
     return;
   }
@@ -600,6 +606,8 @@ static void register_descriptor(const registry_entry_t *entry,
                                            register_validation_cb, NULL);
 }
 
+static void register_sp_account(const bip377_register_descriptor *req);
+
 // Without a descriptor the request only asks whether the alias is registered
 static void handle_register(void) {
   const bip377_register_descriptor *req =
@@ -607,6 +615,10 @@ static void handle_register(void) {
   const registry_entry_t *entry = registry_find_by_id(req->descriptor_alias);
   if (!req->descriptor) {
     answer_registration();
+    return;
+  }
+  if (req->descriptor->tag == BIP377_DESCRIPTOR_SP_KEYS) {
+    register_sp_account(req);
     return;
   }
   char *descriptor = request_descriptor_alloc(req->descriptor);
@@ -667,6 +679,96 @@ static uint8_t resolve_descriptor(const char *alias,
   wally_descriptor_free(parsed);
   free(descriptor);
   return *entry_out ? 0 : BIP377_RESPONSE_ERROR_UNKNOWN_DESCRIPTOR_ALIAS;
+}
+
+// Whose account the request's silent payment keys are
+static sp_account_t request_sp_account(const bip377_sp_keys *sp) {
+  bool scan_by_path = sp->scan_kind == BIP377_SCAN_PATH;
+  return sp_account_classify(
+      sp->fingerprint, sp->spend_path.ptr, sp->spend_path.len,
+      scan_by_path ? sp->scan.path.ptr : NULL,
+      scan_by_path ? sp->scan.path.len : 0, scan_by_path ? NULL : sp->scan.key,
+      wallet_is_testnet());
+}
+
+// The scan key of an account whose scan key is not ours, else NULL
+static const unsigned char *scan_key_not_ours(const bip377_sp_keys *sp,
+                                              sp_account_t account) {
+  return account == SP_ACCOUNT_FOREIGN_SCAN ? sp->scan.key : NULL;
+}
+
+// True for an account of our spend key, else the error is answered
+static bool sp_account_ok(sp_account_t account) {
+  switch (account) {
+  case SP_ACCOUNT_OURS:
+  case SP_ACCOUNT_FOREIGN_SCAN:
+    return true;
+  case SP_ACCOUNT_OTHER_NETWORK:
+    show_error_response(BIP377_RESPONSE_ERROR_NETWORK_MISMATCH,
+                        "Silent payment account is for another network");
+    return false;
+  case SP_ACCOUNT_NOT_OURS:
+    show_error_response(BIP377_RESPONSE_ERROR_DESCRIPTOR_REGISTRATION_FAILED,
+                        "Not this device's silent payment account");
+    return false;
+  case SP_ACCOUNT_BAD_SCAN_KEY:
+    show_error_response(BIP377_RESPONSE_ERROR_MALFORMED_REQUEST,
+                        "Invalid scan key");
+    return false;
+  case SP_ACCOUNT_ERR_KEYS:
+  default:
+    show_error_response(BIP377_RESPONSE_ERROR_INTERNAL, "Key failed");
+    return false;
+  }
+}
+
+static void sp_register_confirm_cb(bool confirmed, void *user_data) {
+  (void)user_data;
+  if (!confirmed) {
+    show_error_response(BIP377_RESPONSE_ERROR_USER_DECLINED, "Declined");
+    return;
+  }
+  const bip377_register_descriptor *req =
+      &ctx.request->body.register_descriptor;
+  const bip377_sp_keys *sp = &req->descriptor->value.sp_keys;
+  if (!registry_add_sp_alias(req->descriptor_alias,
+                             scan_key_not_ours(sp, request_sp_account(sp)))) {
+    show_error_response(BIP377_RESPONSE_ERROR_INTERNAL,
+                        "Storing the registration failed");
+    return;
+  }
+  answer_registration();
+}
+
+// Registers the request's alias for our silent payment spend key with our
+// scan key or the one the request gives, so later requests may name the
+// account by its alias alone
+static void register_sp_account(const bip377_register_descriptor *req) {
+  const bip377_sp_keys *sp = &req->descriptor->value.sp_keys;
+  const char *alias = req->descriptor_alias;
+  sp_account_t account = request_sp_account(sp);
+  if (!sp_account_ok(account))
+    return;
+  if (registry_find_by_id(alias) || registry_sp_alias_exists(alias)) {
+    show_alias_taken_error();
+    return;
+  }
+  if (strlen(alias) >= REGISTRY_ID_MAX_LEN) {
+    show_error_response(BIP377_RESPONSE_ERROR_DESCRIPTOR_REGISTRATION_FAILED,
+                        "Alias too long");
+    return;
+  }
+  if (registry_sp_alias_count() >= REGISTRY_MAX_ENTRIES) {
+    show_error_response(BIP377_RESPONSE_ERROR_DESCRIPTOR_REGISTRATION_FAILED,
+                        "No room for another silent payment account");
+    return;
+  }
+  char msg[128];
+  snprintf(
+      msg, sizeof(msg), "Register silent payment keys?\n\nAlias: %s%s", alias,
+      scan_key_not_ours(sp, account) ? "\nScan key: external, not this device's"
+                                     : "");
+  dialog_show_confirm(msg, sp_register_confirm_cb, NULL, DIALOG_STYLE_OVERLAY);
 }
 
 static void show_descriptor_error(uint8_t error) {
@@ -922,13 +1024,100 @@ static void verify_descriptor_address(const bip377_verify_address *req) {
   show_verified_address(address, "bitcoin:", caption);
 }
 
+static void verify_sp_address_with(const bip377_verify_address *req,
+                                   const unsigned char *scan_secret,
+                                   const unsigned char *spend_pubkey) {
+  char *address = NULL;
+  switch (sp_account_address_alloc(
+      scan_secret, spend_pubkey, req->derivation_path.ptr,
+      req->derivation_path.len, wallet_is_testnet(), &address)) {
+  case SP_ADDRESS_OK:
+    break;
+  case SP_ADDRESS_ERR_LABEL:
+    show_error_response(BIP377_RESPONSE_ERROR_MALFORMED_REQUEST,
+                        "Label must be one step m >= 1");
+    return;
+  case SP_ADDRESS_ERR_KEY:
+    show_error_response(BIP377_RESPONSE_ERROR_MALFORMED_REQUEST,
+                        "Invalid scan key");
+    return;
+  case SP_ADDRESS_ERR_ALLOC:
+  default:
+    show_error_response(BIP377_RESPONSE_ERROR_INTERNAL, "Address failed");
+    return;
+  }
+  if (req->address && strcasecmp(req->address, address) != 0) {
+    free(address);
+    show_error_response(BIP377_RESPONSE_ERROR_ADDRESS_MISMATCH,
+                        "Address mismatch");
+    return;
+  }
+  char caption[sizeof(pending_verify_caption)];
+  if (req->derivation_path.len == 1)
+    snprintf(caption, sizeof(caption), "%s label %" PRIu32,
+             req->descriptor_alias, req->derivation_path.ptr[0]);
+  else
+    snprintf(caption, sizeof(caption), "%s base address",
+             req->descriptor_alias);
+  show_verified_address(address, "bitcoin:?sp=", caption);
+}
+
+// An address with the HRP of a network the wallet is not on
+static bool sp_address_on_other_network(const char *address) {
+  static const char *const hrps[] = {SP_HRP_MAINNET, SP_HRP_TESTNET,
+                                     SP_HRP_REGTEST};
+  const char *own = sp_address_hrp(wallet_is_testnet());
+  for (size_t i = 0; i < sizeof(hrps) / sizeof(hrps[0]); i++) {
+    size_t len = strlen(hrps[i]);
+    if (strcmp(hrps[i], own) != 0 && strncasecmp(address, hrps[i], len) == 0 &&
+        address[len] == '1')
+      return true;
+  }
+  return false;
+}
+
+// The address of our spend key with our scan key, or with `scan_key` when
+// not NULL
+static void verify_own_sp_address(const bip377_verify_address *req,
+                                  const unsigned char *scan_key) {
+  if (req->address && sp_address_on_other_network(req->address)) {
+    show_error_response(BIP377_RESPONSE_ERROR_NETWORK_MISMATCH,
+                        "Address is for another network");
+    return;
+  }
+  struct sp_keys keys;
+  if (!sp_account_keys_derive(wallet_is_testnet(), scan_key, &keys)) {
+    show_error_response(BIP377_RESPONSE_ERROR_INTERNAL, "Key failed");
+    return;
+  }
+  verify_sp_address_with(req, keys.scan_secret, keys.spend_pubkey);
+  sp_keys_wipe(&keys);
+}
+
+// The spend key must be ours, the scan key ours or the one the request gives
+static void verify_sp_address(const bip377_verify_address *req) {
+  const bip377_sp_keys *sp = &req->descriptor->value.sp_keys;
+  sp_account_t account = request_sp_account(sp);
+  if (sp_account_ok(account))
+    verify_own_sp_address(req, scan_key_not_ours(sp, account));
+}
+
+// A registered alias names what it was registered for, whatever the body
 static void handle_verify(void) {
   const bip377_verify_address *req = &ctx.request->body.verify_address;
   if (req->proof.ptr) {
     show_foreign_proof_error();
     return;
   }
-  verify_descriptor_address(req);
+  bool sp_body =
+      req->descriptor && req->descriptor->tag == BIP377_DESCRIPTOR_SP_KEYS;
+  if (registry_sp_alias_exists(req->descriptor_alias))
+    verify_own_sp_address(req,
+                          registry_sp_alias_scan_key(req->descriptor_alias));
+  else if (sp_body && !registry_find_by_id(req->descriptor_alias))
+    verify_sp_address(req);
+  else
+    verify_descriptor_address(req);
 }
 
 static void free_signature_list(bip377_signature *signatures, size_t len) {
@@ -1167,13 +1356,54 @@ static void sign_failed_cb(scan_psbt_failure_t failure, const char *message,
   show_response_with_done(&response, return_from_signing_response);
 }
 
+// Whose account an sp() descriptor is: ours, on our network or the other one,
+// or not ours
+static sp_account_t sp_descriptor_account(const char *descriptor) {
+  bool testnet = wallet_is_testnet();
+  if (sp_descriptor_is_ours(descriptor, testnet))
+    return SP_ACCOUNT_OURS;
+  if (sp_descriptor_is_ours(descriptor, !testnet))
+    return SP_ACCOUNT_OTHER_NETWORK;
+  return SP_ACCOUNT_NOT_OURS;
+}
+
+// True for an account of our spend key, whose scan key, when not ours, the
+// review then pairs with our spend key, else the error is answered
+static bool sign_sp_account_ok(const bip377_sp_keys *sp) {
+  sp_account_t account = request_sp_account(sp);
+  if (!sp_account_ok(account))
+    return false;
+  const unsigned char *scan_key = scan_key_not_ours(sp, account);
+  if (scan_key && !registry_sp_name_scan_key(scan_key)) {
+    show_error_response(BIP377_RESPONSE_ERROR_DESCRIPTOR_REGISTRATION_FAILED,
+                        "Too many silent payment accounts");
+    return false;
+  }
+  return true;
+}
+
 // True when `descriptor` names a loaded entry, which its scripts are then
-// reviewed under, else the error is answered
+// reviewed under, or an account of our spend key, else the error is answered
 static bool sign_descriptor_ok(const bip377_descriptor *descriptor) {
   if (descriptor->proof.ptr) {
     show_foreign_proof_error();
     return false;
   }
+  const bip377_descriptor_body *body = descriptor->body;
+  // A registered alias names what it was registered for, whatever the body
+  if (registry_sp_alias_exists(descriptor->alias))
+    return true;
+  if (body && body->tag == BIP377_DESCRIPTOR_SP_KEYS &&
+      !registry_find_by_id(descriptor->alias))
+    return sign_sp_account_ok(&body->value.sp_keys);
+  char *descriptor_str = request_descriptor_alloc(body);
+  // An sp() descriptor carries our scan secret and is never registered
+  if (sp_descriptor_is_sp(descriptor_str)) {
+    sp_account_t account = sp_descriptor_account(descriptor_str);
+    SECURE_FREE_STRING(descriptor_str);
+    return sp_account_ok(account);
+  }
+  free(descriptor_str);
   const registry_entry_t *entry = NULL;
   uint8_t error =
       resolve_descriptor(descriptor->alias, descriptor->body, &entry);
