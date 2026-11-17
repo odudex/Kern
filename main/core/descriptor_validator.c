@@ -29,6 +29,7 @@ typedef struct {
   validation_complete_cb callback;
   validation_confirm_cb confirm_cb;
   validation_info_confirm_cb info_confirm_cb;
+  validation_id_loc_cb id_loc_cb;
   void *user_data;
   descriptor_info_t info;
   /* Keyed loads keep the parsed descriptor for registry_add_parsed. */
@@ -209,7 +210,8 @@ descriptor_scripts_are_generatable(const struct wally_descriptor *desc) {
          written <= sizeof(work);
 }
 
-// Parse multisig threshold from descriptor string (e.g., "multi(2,..." -> 2)
+// Parse multisig threshold from descriptor string ("multi(2,..." or
+// "sortedmulti(2,..." -> 2)
 static uint32_t parse_multisig_threshold(const char *descriptor_str) {
   const char *multi = strstr(descriptor_str, "multi(");
   if (!multi) {
@@ -389,6 +391,7 @@ static bool extract_descriptor_info(struct wally_descriptor *descriptor,
 
   if (info->is_multisig) {
     info->threshold = parse_multisig_threshold(descriptor_str);
+    info->is_sorted = strstr(descriptor_str, "sortedmulti(") != NULL;
   }
 
   /* Each distinct key is listed by its first expression. */
@@ -439,6 +442,41 @@ static bool extract_descriptor_info(struct wally_descriptor *descriptor,
   return true;
 }
 
+void descriptor_info_policy_name(const descriptor_info_t *info, char *out,
+                                 size_t out_len) {
+  if (info->is_miniscript)
+    snprintf(out, out_len, "Miniscript (%u key%s)", info->num_keys,
+             info->num_keys == 1 ? "" : "s");
+  else if (info->is_multisig)
+    snprintf(out, out_len, "%s %u of %u",
+             info->is_sorted ? "sortedmulti" : "multi", info->threshold,
+             info->num_keys);
+  else if (info->script_type)
+    snprintf(out, out_len, "Single-sig (%s)", info->script_type);
+  else
+    snprintf(out, out_len, "Single-sig");
+}
+
+static void id_loc_proceed(const char *id, storage_location_t loc,
+                           void *user_data) {
+  (void)user_data;
+  if (!ctx_callback_is_live())
+    return;
+  pending_generation = 0;
+  if (!id || strlen(id) == 0) {
+    complete_validation(VALIDATION_USER_DECLINED);
+    return;
+  }
+  bool added = registry_persist_or_add_parsed(
+      id, current_ctx->descriptor, (size_t)current_ctx->key_index, loc);
+  current_ctx->descriptor = NULL;
+  if (!added) {
+    ESP_LOGE(TAG, "Failed to register descriptor '%s'", id);
+    complete_validation(VALIDATION_STORE_FAILED);
+    return;
+  }
+  complete_validation_with_id(VALIDATION_SUCCESS, id);
+}
 static bool build_session_descriptor_id(char out[REGISTRY_ID_MAX_LEN]) {
   if (current_ctx->descriptor_checksum[0] == '\0')
     return false;
@@ -457,25 +495,6 @@ static bool build_session_descriptor_id(char out[REGISTRY_ID_MAX_LEN]) {
   }
 
   return false;
-}
-
-static void build_session_descriptor_label(char out[REGISTRY_LABEL_MAX_LEN]) {
-  if (!out)
-    return;
-
-  if (current_ctx->info.is_miniscript) {
-    snprintf(out, REGISTRY_LABEL_MAX_LEN, "Miniscript (%u key%s)",
-             current_ctx->info.num_keys,
-             current_ctx->info.num_keys == 1 ? "" : "s");
-  } else if (current_ctx->info.is_multisig) {
-    snprintf(out, REGISTRY_LABEL_MAX_LEN, "Multisig (%u of %u)",
-             current_ctx->info.threshold, current_ctx->info.num_keys);
-  } else if (current_ctx->info.script_type) {
-    snprintf(out, REGISTRY_LABEL_MAX_LEN, "Single-sig (%s)",
-             current_ctx->info.script_type);
-  } else {
-    snprintf(out, REGISTRY_LABEL_MAX_LEN, "Single-sig");
-  }
 }
 
 static void session_register_current_descriptor(void) {
@@ -503,7 +522,7 @@ static void session_register_current_descriptor(void) {
   }
 
   char label[REGISTRY_LABEL_MAX_LEN];
-  build_session_descriptor_label(label);
+  descriptor_info_policy_name(&current_ctx->info, label, sizeof(label));
   // The descriptor is loaded either way; without a label it lists under its id.
   if (!registry_set_label(id, label))
     ESP_LOGW(TAG, "Failed to label session descriptor '%s'", id);
@@ -524,14 +543,20 @@ static void info_confirm_proceed(bool confirmed, void *user_data) {
     return;
   }
 
-  session_register_current_descriptor();
+  if (current_ctx->id_loc_cb) {
+    pending_generation = current_ctx->generation;
+    current_ctx->id_loc_cb(id_loc_proceed, current_ctx->user_data);
+  } else {
+    session_register_current_descriptor();
+  }
 }
 
 /* Show the info dialog, or auto-confirm when the caller passed no callback. */
 static void show_info_or_auto_confirm(void) {
   pending_generation = current_ctx->generation;
   if (current_ctx->info_confirm_cb)
-    current_ctx->info_confirm_cb(&current_ctx->info, info_confirm_proceed);
+    current_ctx->info_confirm_cb(&current_ctx->info, info_confirm_proceed,
+                                 current_ctx->user_data);
   else
     info_confirm_proceed(true, NULL);
 }
@@ -850,6 +875,15 @@ void descriptor_validate_and_load(const char *descriptor_str,
                                   validation_confirm_cb confirm_cb,
                                   validation_info_confirm_cb info_confirm_cb,
                                   void *user_data) {
+  descriptor_validate_and_load_persistent(descriptor_str, callback, confirm_cb,
+                                          info_confirm_cb, NULL, user_data);
+}
+
+void descriptor_validate_and_load_persistent(
+    const char *descriptor_str, validation_complete_cb callback,
+    validation_confirm_cb confirm_cb,
+    validation_info_confirm_cb info_confirm_cb, validation_id_loc_cb id_loc_cb,
+    void *user_data) {
   if (descriptor_str && callback &&
       (!key_is_loaded() || !wallet_is_initialized())) {
     cleanup_context();
@@ -863,6 +897,7 @@ void descriptor_validate_and_load(const char *descriptor_str,
     return;
 
   current_ctx->confirm_cb = confirm_cb;
+  current_ctx->id_loc_cb = id_loc_cb;
 
   int key_index = find_matching_key_index(descriptor, 0);
   if (key_index < 0) {
@@ -881,7 +916,8 @@ void descriptor_validate_and_load(const char *descriptor_str,
     return;
   }
 
-  if (!checksum_and_dedup(descriptor))
+  /* One descriptor may be registered under several ids */
+  if (!id_loc_cb && !checksum_and_dedup(descriptor))
     return;
 
   show_keyed_info(descriptor, key_index);
