@@ -8,10 +8,14 @@
 
 #define SP_SECRET_LEN 32
 #define SP_PUBKEY_LEN 33
+#define SP_PURPOSE 352
+// Kern's only BIP352 account
+#define SP_ACCOUNT 0
 #define SP_SCAN_BRANCH 1
 #define SP_SPEND_BRANCH 0
 // BIP352 reserves label m = 0 for change
 #define SP_CHANGE_LABEL 0
+#define SP_PATH_DEPTH 5
 // BIP352 address HRPs: testnet and signet share tsp
 #define SP_HRP_MAINNET "sp"
 #define SP_HRP_TESTNET "tsp"

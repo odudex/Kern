@@ -10,9 +10,6 @@
 #include <wally_bip32.h>
 #include <wally_core.h>
 
-#define SP_PURPOSE 352
-#define SP_ACCOUNT 0
-#define SP_PATH_DEPTH 5
 #define SP_VERSION 0
 
 static uint32_t sp_coin(bool is_testnet) { return is_testnet ? 1 : 0; }
