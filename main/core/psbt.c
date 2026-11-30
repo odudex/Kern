@@ -1,6 +1,5 @@
 #include "psbt.h"
 #include "bip32_path.h"
-#include "kern_wally.h"
 #include "key.h"
 #include "psbt_internal.h"
 #include "script_templates.h"
@@ -1212,22 +1211,21 @@ cleanup:
   return signatures_added;
 }
 
-/* A copy is trimmed in place, of what weighs: previous transactions, key
- * origins, scripts the coordinator has and unknown fields. Everything a
- * signature or the transaction depends on stays, in the version the PSBT came
- * in: a v2 PSBT carries its transaction in its inputs and outputs, sequences
- * and required locktimes included, and its tx-modifiable flags as the signer
- * rules left them. The only failure is the copy itself. */
-struct wally_psbt *psbt_trim(const struct wally_psbt *psbt) {
-  struct wally_psbt *trimmed = NULL;
-  if (!psbt || kern_psbt_clone_alloc(psbt, 0, &trimmed) != WALLY_OK)
-    return NULL;
+/* Trimmed in place, of what weighs: previous transactions, key origins,
+ * scripts the coordinator has and unknown fields. Everything a signature or
+ * the transaction depends on stays, in the version the PSBT came in: a v2 PSBT
+ * carries its transaction in its inputs and outputs, sequences and required
+ * locktimes included, and its tx-modifiable flags as the signer rules left
+ * them. Nothing is allocated, so nothing can fail. */
+void psbt_trim(struct wally_psbt *psbt) {
+  if (!psbt)
+    return;
 
-  wally_map_clear(&trimmed->global_xpubs);
-  wally_map_clear(&trimmed->unknowns);
+  wally_map_clear(&psbt->global_xpubs);
+  wally_map_clear(&psbt->unknowns);
 
-  for (size_t i = 0; i < trimmed->num_inputs; i++) {
-    struct wally_psbt_input *in = &trimmed->inputs[i];
+  for (size_t i = 0; i < psbt->num_inputs; i++) {
+    struct wally_psbt_input *in = &psbt->inputs[i];
     wally_psbt_input_set_utxo(in, NULL);
     wally_psbt_input_set_taproot_internal_key(in, NULL, 0);
     wally_map_clear(&in->keypaths);
@@ -1237,8 +1235,8 @@ struct wally_psbt *psbt_trim(const struct wally_psbt *psbt) {
     wally_map_clear(&in->unknowns);
   }
 
-  for (size_t i = 0; i < trimmed->num_outputs; i++) {
-    struct wally_psbt_output *out = &trimmed->outputs[i];
+  for (size_t i = 0; i < psbt->num_outputs; i++) {
+    struct wally_psbt_output *out = &psbt->outputs[i];
     wally_psbt_output_set_redeem_script(out, NULL, 0);
     wally_psbt_output_set_witness_script(out, NULL, 0);
     wally_psbt_output_set_taproot_internal_key(out, NULL, 0);
@@ -1248,6 +1246,4 @@ struct wally_psbt *psbt_trim(const struct wally_psbt *psbt) {
     wally_map_clear(&out->taproot_tree);
     wally_map_clear(&out->unknowns);
   }
-
-  return trimmed;
 }

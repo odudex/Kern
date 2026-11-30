@@ -102,7 +102,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
                                .allow_expected_owned = true};
   psbt_sign_result_t result;
   sink += psbt_sign(psbt, false, policy, &result);
-  wally_psbt_free(psbt_trim(psbt));
+  psbt_trim(psbt);
   wally_psbt_free(psbt);
   return 0;
 }
