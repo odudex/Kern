@@ -2066,6 +2066,15 @@ static struct wally_psbt *psbt_roundtrip(struct wally_psbt *psbt,
   return out;
 }
 
+/* psbt_trim() works in place: the tests trim a copy to compare it with. */
+static struct wally_psbt *trimmed_copy(const struct wally_psbt *psbt) {
+  struct wally_psbt *copy = NULL;
+  if (wally_psbt_clone_alloc(psbt, 0, &copy) != WALLY_OK)
+    return NULL;
+  psbt_trim(copy);
+  return copy;
+}
+
 /* One input per descriptor, each on its own prevout, funded with the
  * descriptor's script at (multi_index, child_num) and populated from it by
  * libwally; one OP_RETURN output. */
@@ -2209,7 +2218,7 @@ static void test_tr_keypath_denied_input(void) {
 
     if (PSBT_VERSIONS[v] == WALLY_PSBT_VERSION_0) {
       TEST("taproot v0: psbt_trim keeps the TAP_KEY_SIG");
-      struct wally_psbt *trimmed = psbt_trim(psbt);
+      struct wally_psbt *trimmed = trimmed_copy(psbt);
       if (!trimmed)
         FAIL("psbt_trim");
       else if (tap_key_sig_len(trimmed, 0) != 64 ||
@@ -2658,9 +2667,9 @@ static void test_trim_keeps_taproot_signatures(void) {
     struct wally_psbt *sp = make_tr_psbt(leaf, 1, 0, 0, PSBT_VERSIONS[v]);
     struct wally_psbt *kp_trim = NULL, *sp_trim = NULL;
     if (kp && psbt_sign(kp, false, policy, NULL) == 1)
-      kp_trim = psbt_trim(kp);
+      kp_trim = trimmed_copy(kp);
     if (sp && psbt_sign(sp, false, policy, NULL) == 1)
-      sp_trim = psbt_trim(sp);
+      sp_trim = trimmed_copy(sp);
 
     snprintf(name, sizeof(name), "trim v%u: TAP_KEY_SIG survives",
              (unsigned)PSBT_VERSIONS[v]);
@@ -3333,7 +3342,7 @@ static void test_trim_leaves_out_previous_transactions(void) {
   wally_psbt_set_input_utxo(psbt, 0, prev);
   set_witness_value(psbt, 100000);
 
-  struct wally_psbt *trimmed = psbt_trim(psbt);
+  struct wally_psbt *trimmed = trimmed_copy(psbt);
   struct wally_tx *utxo = NULL;
   struct wally_tx_output *witness_utxo = NULL;
   size_t full_len = 0, trimmed_len = 0, prev_len = 0;
@@ -3363,12 +3372,8 @@ static void test_trim_leaves_out_previous_transactions(void) {
   wally_tx_free(prev);
 }
 
-/* A v2 PSBT cannot be rebuilt from a transaction, so a copy is trimmed in
- * place. It must stay v2, keep the flags the signer set and every signature,
- * and still describe the same transaction, or the coordinator cannot merge it.
- */
-/* A v0 PSBT is trimmed like a v2 one, on a copy: every signature, final
- * field and witness_utxo survives, whatever its sighash byte. */
+/* A v0 PSBT is trimmed like a v2 one: every signature, final field and
+ * witness_utxo survives, whatever its sighash byte. */
 static void test_trim_v0_keeps_signatures(void) {
   TEST("psbt_trim v0: signatures, final fields and witness_utxo survive");
   struct ext_key *ours = NULL, *cosigner = NULL;
@@ -3423,7 +3428,7 @@ static void test_trim_v0_keeps_signatures(void) {
 
   size_t full_len = 0, trimmed_len = 0, written = 0, version = 0;
   unsigned char *bytes = NULL;
-  if (!(trimmed = psbt_trim(psbt)) ||
+  if (!(trimmed = trimmed_copy(psbt)) ||
       wally_psbt_get_length(psbt, 0, &full_len) != WALLY_OK ||
       wally_psbt_get_length(trimmed, 0, &trimmed_len) != WALLY_OK ||
       !(bytes = malloc(trimmed_len)) ||
@@ -3472,6 +3477,9 @@ done:
   bip32_key_free(cosigner);
 }
 
+/* A v2 PSBT cannot be rebuilt from a transaction, so it is trimmed as it is.
+ * It must stay v2, keep the flags the signer set and every signature, and
+ * still describe the same transaction, or the coordinator cannot merge it. */
 static void test_trim_psbt_v2_in_place(void) {
   TEST("psbt_trim: a v2 PSBT is trimmed in place");
 
@@ -3514,7 +3522,7 @@ static void test_trim_psbt_v2_in_place(void) {
   size_t added = psbt_sign(psbt, false, policy, NULL);
   wally_psbt_set_tx_modifiable_flags(psbt, WALLY_PSBT_TXMOD_INPUTS);
 
-  struct wally_psbt *trimmed = psbt_trim(psbt);
+  struct wally_psbt *trimmed = trimmed_copy(psbt);
   struct wally_psbt *reparsed = NULL;
   char *base64 = NULL;
   uint8_t id[32] = {0}, trimmed_id[32] = {1};

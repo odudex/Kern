@@ -697,11 +697,6 @@ void scan_psbt_cleanup(void) {
     scan_ctx.psbt = NULL;
   }
 
-  if (scan_ctx.signed_psbt_base64) {
-    wally_free_string(scan_ctx.signed_psbt_base64);
-    scan_ctx.signed_psbt_base64 = NULL;
-  }
-
   message_sign_free_parsed(&scan_ctx.message);
   scan_ctx.is_message_sign = false;
 
