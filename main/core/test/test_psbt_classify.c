@@ -2650,7 +2650,8 @@ static void test_known_answer_signatures(void) {
 }
 
 /* What the coordinator needs back from a taproot spend survives the trim, in
- * both PSBT versions: key-path and script-path signatures alike. */
+ * both PSBT versions: key-path and script-path signatures alike, and the leaf
+ * script a script-path one is spent with. */
 static void test_trim_keeps_taproot_signatures(void) {
   psbt_sign_policy_t policy = {0};
   registry_clear();
@@ -2684,10 +2685,10 @@ static void test_trim_keeps_taproot_signatures(void) {
              (unsigned)PSBT_VERSIONS[v]);
     TEST(name);
     if (sp_trim && sp_trim->inputs[0].taproot_leaf_signatures.num_items == 1 &&
-        sp_trim->inputs[0].taproot_leaf_scripts.num_items == 0)
+        sp_trim->inputs[0].taproot_leaf_scripts.num_items == 1)
       PASS();
     else
-      FAIL("script-path signature lost, or leaf scripts kept");
+      FAIL("script-path signature or its leaf script lost");
 
     wally_psbt_free(kp_trim);
     wally_psbt_free(sp_trim);
@@ -3328,7 +3329,7 @@ static void test_tx_alloc_rejects_bad_amount(void) {
 }
 
 /* The previous transactions are what a PSBT weighs, and the coordinator that
- * sent them needs none of them back. */
+ * sent them needs none back for an input that has its witness_utxo. */
 static void test_trim_leaves_out_previous_transactions(void) {
   TEST("psbt_trim: previous transactions are not sent back");
 
@@ -3573,6 +3574,350 @@ static void test_trim_psbt_v2_in_place(void) {
   wally_psbt_free(trimmed);
   wally_psbt_free(psbt);
   wally_tx_free(prev);
+}
+
+/* ================================================================
+ * psbt_trim finalize tests
+ *
+ * The trimmed PSBT is what the QR export sends back. It has to finalize on
+ * its own into the transaction the full signed PSBT gives, and to combine
+ * into the PSBT the coordinator kept, giving the full signed one back.
+ * ================================================================ */
+
+#define TRIM_KEY_A "[00000000/84'/0'/0']" XPUB_84 "/0/*"
+#define TRIM_KEY_B "[11111111/86'/0'/0']" XPUB_86 "/0/*"
+#define TRIM_WSH_MULTI "wsh(sortedmulti(2," TRIM_KEY_A "," TRIM_KEY_B "))"
+/* Signed by A alone, the witness still carries B's public key. */
+#define TRIM_WSH_OR_B "wsh(or_b(pk(" TRIM_KEY_A "),a:pkh(" TRIM_KEY_B ")))"
+/* Signed by A alone, the pkh branch is not executed. */
+#define TRIM_WSH_OR_D                                                          \
+  "wsh(or_d(pk(" TRIM_KEY_A "),and_v(v:pkh(" TRIM_KEY_B "),older(10))))"
+#define TR_PKH_LEAF_OURS                                                       \
+  "tr(" NUMS_H ",pkh([00000000/86'/0'/0']" XPUB_86 "/0/*))"
+
+typedef struct {
+  const uint8_t *spk;
+  size_t spk_len;
+  bool prev_tx;
+  bool witness_utxo;
+} trim_input_t;
+
+/* One input per entry, each spending a previous transaction built for its
+ * script and attached in the forms asked for; one OP_RETURN output. */
+static struct wally_psbt *make_spend_psbt(const trim_input_t *ins, size_t n) {
+  struct wally_tx *tx = NULL, *prevs[2] = {NULL, NULL};
+  struct wally_psbt *psbt = NULL;
+  uint8_t op_return[] = {0x6a};
+  bool ok = n <= 2 && wally_tx_init_alloc(2, 0, n, 1, &tx) == WALLY_OK;
+  for (size_t i = 0; ok && i < n; i++) {
+    uint8_t funding[32] = {0xaa, (uint8_t)i}, txid[32];
+    ok = wally_tx_init_alloc(2, 0, 1, 1, &prevs[i]) == WALLY_OK &&
+         wally_tx_add_raw_input(prevs[i], funding, sizeof(funding), 0,
+                                0xffffffff, NULL, 0, NULL, 0) == WALLY_OK &&
+         wally_tx_add_raw_output(prevs[i], 100000, ins[i].spk, ins[i].spk_len,
+                                 0) == WALLY_OK &&
+         wally_tx_get_txid(prevs[i], txid, sizeof(txid)) == WALLY_OK &&
+         wally_tx_add_raw_input(tx, txid, sizeof(txid), 0, 0xfffffffd, NULL, 0,
+                                NULL, 0) == WALLY_OK;
+  }
+  ok = ok &&
+       wally_tx_add_raw_output(tx, 1000, op_return, sizeof(op_return), 0) ==
+           WALLY_OK &&
+       wally_psbt_from_tx(tx, 0, 0, &psbt) == WALLY_OK;
+  for (size_t i = 0; ok && i < n; i++) {
+    if (ins[i].prev_tx)
+      ok = wally_psbt_set_input_utxo(psbt, i, prevs[i]) == WALLY_OK;
+    if (ok && ins[i].witness_utxo)
+      ok = wally_psbt_set_input_witness_utxo(psbt, i, &prevs[i]->outputs[0]) ==
+           WALLY_OK;
+  }
+  wally_tx_free(tx);
+  wally_tx_free(prevs[0]);
+  wally_tx_free(prevs[1]);
+  if (!ok) {
+    wally_psbt_free(psbt);
+    return NULL;
+  }
+  return psbt;
+}
+
+/* Lists the seed's key at m/purpose'/0'/0'/0/0 on input `i`, under a
+ * fingerprint of four `fp` bytes: 00000000 is ours. */
+static bool add_trim_origin(struct wally_psbt *psbt, size_t i, uint32_t purpose,
+                            uint8_t fp) {
+  char derivation[32];
+  struct ext_key *key = NULL;
+  const uint32_t path[] = {0x80000000 | purpose, 0x80000000, 0x80000000, 0, 0};
+  const unsigned char fingerprint[BIP32_KEY_FINGERPRINT_LEN] = {fp, fp, fp, fp};
+  snprintf(derivation, sizeof(derivation), "m/%u'/0'/0'/0/0",
+           (unsigned)purpose);
+  if (!psbt || !key_get_derived_key(derivation, &key))
+    return false;
+  bool ok = wally_psbt_add_input_keypath(
+                psbt, i, key->pub_key, EC_PUBLIC_KEY_LEN, fingerprint,
+                sizeof(fingerprint), path, 5) == WALLY_OK;
+  bip32_key_free(key);
+  return ok;
+}
+
+/* One or two single-key inputs of ours, each on the purpose its script is
+ * whitelisted for. */
+static struct wally_psbt *make_trim_single_sig_psbt(const trim_input_t *ins,
+                                                    const uint32_t *purposes,
+                                                    size_t n,
+                                                    uint32_t version) {
+  struct wally_psbt *psbt = make_spend_psbt(ins, n);
+  bool ok = psbt != NULL;
+  for (size_t i = 0; ok && i < n; i++) {
+    ok = add_trim_origin(psbt, i, purposes[i], 0x00);
+    if (ok && purposes[i] == 49) {
+      uint8_t redeem[WALLY_SCRIPTPUBKEY_P2WPKH_LEN];
+      size_t redeem_len = 0;
+      ok = wally_witness_program_from_bytes(
+               psbt->inputs[i].keypaths.items[0].key, EC_PUBLIC_KEY_LEN,
+               WALLY_SCRIPT_HASH160, redeem, sizeof(redeem),
+               &redeem_len) == WALLY_OK &&
+           wally_psbt_set_input_redeem_script(psbt, i, redeem, redeem_len) ==
+               WALLY_OK;
+    }
+  }
+  if (!ok) {
+    wally_psbt_free(psbt);
+    return NULL;
+  }
+  return psbt_roundtrip(psbt, version);
+}
+
+/* One input spending the wsh descriptor of keys A and B at child 0, listing
+ * both. `cosigned` has B sign first, as a cosigner that went before us. */
+static struct wally_psbt *make_trim_wsh_psbt(const char *desc, bool cosigned,
+                                             uint32_t version) {
+  struct wally_descriptor *d = parse_mainnet(desc);
+  struct wally_psbt *psbt = NULL;
+  struct ext_key *cosigner = NULL;
+  uint8_t spk[WALLY_SCRIPTPUBKEY_P2WSH_LEN], witness[PSBT_MAX_INNER_SCRIPT_LEN];
+  size_t spk_len = 0, witness_len = 0;
+  bool ok =
+      d &&
+      wally_descriptor_to_script(d, 1, 0, 0, 0, 0, 0, witness, sizeof(witness),
+                                 &witness_len) == WALLY_OK &&
+      witness_len <= sizeof(witness) &&
+      wally_witness_program_from_bytes(witness, witness_len,
+                                       WALLY_SCRIPT_SHA256, spk, sizeof(spk),
+                                       &spk_len) == WALLY_OK;
+  if (ok) {
+    const trim_input_t in = {spk, spk_len, false, true};
+    psbt = make_spend_psbt(&in, 1);
+  }
+  ok = ok && psbt &&
+       wally_psbt_set_input_witness_script(psbt, 0, witness, witness_len) ==
+           WALLY_OK &&
+       add_trim_origin(psbt, 0, 84, 0x00) && add_trim_origin(psbt, 0, 86, 0x11);
+  if (ok && cosigned)
+    ok = key_get_derived_key("m/86'/0'/0'/0/0", &cosigner) &&
+         wally_psbt_sign(psbt, cosigner->priv_key + 1, EC_PRIVATE_KEY_LEN,
+                         EC_FLAG_GRIND_R) == WALLY_OK &&
+         psbt->inputs[0].signatures.num_items == 1;
+  bip32_key_free(cosigner);
+  wally_descriptor_free(d);
+  if (!ok) {
+    wally_psbt_free(psbt);
+    return NULL;
+  }
+  return psbt_roundtrip(psbt, version);
+}
+
+static unsigned char *psbt_to_bytes(const struct wally_psbt *psbt,
+                                    size_t *len) {
+  unsigned char *bytes = NULL;
+  size_t written = 0;
+  if (wally_psbt_get_length(psbt, 0, len) != WALLY_OK ||
+      !(bytes = malloc(*len)) ||
+      wally_psbt_to_bytes(psbt, 0, bytes, *len, &written) != WALLY_OK ||
+      written != *len) {
+    free(bytes);
+    return NULL;
+  }
+  return bytes;
+}
+
+/* The transaction a copy of `psbt` finalizes to, NULL when an input cannot be
+ * finalized. */
+static unsigned char *finalized_tx(const struct wally_psbt *psbt, size_t *len) {
+  struct wally_psbt *copy = NULL;
+  struct wally_tx *tx = NULL;
+  unsigned char *bytes = NULL;
+  size_t written = 0;
+  if (wally_psbt_clone_alloc(psbt, 0, &copy) == WALLY_OK &&
+      wally_psbt_finalize(copy, 0) == WALLY_OK &&
+      wally_psbt_extract(copy, WALLY_PSBT_EXTRACT_FINAL, &tx) == WALLY_OK &&
+      wally_tx_get_length(tx, WALLY_TX_FLAG_USE_WITNESS, len) == WALLY_OK &&
+      (bytes = malloc(*len)) != NULL &&
+      (wally_tx_to_bytes(tx, WALLY_TX_FLAG_USE_WITNESS, bytes, *len,
+                         &written) != WALLY_OK ||
+       written != *len)) {
+    free(bytes);
+    bytes = NULL;
+  }
+  wally_tx_free(tx);
+  wally_psbt_free(copy);
+  return bytes;
+}
+
+/* What the trim leaves on an input besides its scripts and signatures. */
+enum { KEEPS_PREV_TX = 1, KEEPS_ORIGINS = 2, KEEPS_LEAF_SCRIPTS = 4 };
+
+static const char *trim_kept_mismatch(const struct wally_psbt *trimmed,
+                                      const unsigned *keeps) {
+  for (size_t i = 0; i < trimmed->num_inputs; i++) {
+    const struct wally_psbt_input *in = &trimmed->inputs[i];
+    size_t internal_key_len = 0;
+    wally_psbt_get_input_taproot_internal_key_len(trimmed, i,
+                                                  &internal_key_len);
+    bool origins = in->keypaths.num_items || in->taproot_leaf_paths.num_items ||
+                   in->taproot_leaf_hashes.num_items;
+    /* libwally finalizes some inputs from their scripts alone; other
+     * finalizers need the output being spent. */
+    if (!in->utxo && !in->witness_utxo)
+      return "no record of the output spent";
+    if ((in->utxo != NULL) != !!(keeps[i] & KEEPS_PREV_TX))
+      return "previous transaction kept or left out against the rule";
+    if (origins != !!(keeps[i] & KEEPS_ORIGINS))
+      return "key origins kept or left out against the rule";
+    if ((in->taproot_leaf_scripts.num_items != 0) !=
+        !!(keeps[i] & KEEPS_LEAF_SCRIPTS))
+      return "leaf scripts kept or left out against the rule";
+    if (internal_key_len)
+      return "taproot internal key kept";
+  }
+  return NULL;
+}
+
+/* Signs `psbt`, which it frees, with `desc` registered when the inputs need
+ * a registered policy. `keeps` has one entry per input. */
+static void check_trim_finalizes(const char *what, const char *desc,
+                                 struct wally_psbt *psbt,
+                                 const unsigned *keeps) {
+  char name[128];
+  size_t version = 0;
+  struct wally_psbt *unsigned_psbt = NULL, *trimmed = NULL;
+  unsigned char *full_tx = NULL, *trimmed_tx = NULL;
+  unsigned char *full = NULL, *combined = NULL;
+  size_t full_tx_len = 0, trimmed_tx_len = 0, full_len = 0, combined_len = 0;
+  psbt_sign_policy_t policy = {0};
+  psbt_sign_result_t res;
+  const char *err = NULL;
+
+  if (psbt)
+    wally_psbt_get_version(psbt, &version);
+  snprintf(name, sizeof(name), "trim v%u: %s finalizes", (unsigned)version,
+           what);
+  TEST(name);
+
+  registry_clear();
+  if (!psbt ||
+      (desc && !registry_add_from_string("trim", desc, STORAGE_FLASH, false)) ||
+      wally_psbt_clone_alloc(psbt, 0, &unsigned_psbt) != WALLY_OK)
+    err = "fixture";
+  else if (psbt_sign(psbt, false, policy, &res) == 0 ||
+           res.signed_ok != psbt->num_inputs)
+    err = "signing";
+  else if (!(full_tx = finalized_tx(psbt, &full_tx_len)))
+    err = "the full PSBT does not finalize";
+  else if (!(trimmed = psbt_roundtrip(trimmed_copy(psbt), version)))
+    err = "trim or reparse";
+  else if (!(trimmed_tx = finalized_tx(trimmed, &trimmed_tx_len)))
+    err = "the trimmed PSBT does not finalize";
+  else if (trimmed_tx_len != full_tx_len ||
+           memcmp(trimmed_tx, full_tx, full_tx_len) != 0)
+    err = "the trimmed PSBT finalizes to another transaction";
+  else if (wally_psbt_combine(unsigned_psbt, trimmed) != WALLY_OK ||
+           !(combined = psbt_to_bytes(unsigned_psbt, &combined_len)) ||
+           !(full = psbt_to_bytes(psbt, &full_len)))
+    err = "combine";
+  else if (combined_len != full_len || memcmp(combined, full, full_len) != 0)
+    err = "combined with the unsigned PSBT it is not the signed one";
+  else
+    err = trim_kept_mismatch(trimmed, keeps);
+
+  if (err)
+    FAIL(err);
+  else
+    PASS();
+  free(full_tx);
+  free(trimmed_tx);
+  free(full);
+  free(combined);
+  wally_psbt_free(trimmed);
+  wally_psbt_free(unsigned_psbt);
+  wally_psbt_free(psbt);
+  registry_clear();
+}
+
+static void test_trim_finalizes(void) {
+  const unsigned none[] = {0, 0};
+  const unsigned prev_tx[] = {KEEPS_PREV_TX};
+  const unsigned origins[] = {KEEPS_ORIGINS};
+  const unsigned leaf[] = {KEEPS_LEAF_SCRIPTS};
+  const unsigned leaf_and_origins[] = {KEEPS_LEAF_SCRIPTS | KEEPS_ORIGINS};
+  const unsigned second_prev_tx[] = {0, KEEPS_PREV_TX};
+
+  for (size_t v = 0; v < 2; v++) {
+    const uint32_t ver = PSBT_VERSIONS[v];
+    const trim_input_t wpkh_both = {REF_SPK_P2WPKH, sizeof(REF_SPK_P2WPKH),
+                                    true, true};
+    const trim_input_t wpkh_prev = {REF_SPK_P2WPKH, sizeof(REF_SPK_P2WPKH),
+                                    true, false};
+    const trim_input_t sh_wpkh = {REF_SPK_P2SH_P2WPKH,
+                                  sizeof(REF_SPK_P2SH_P2WPKH), false, true};
+    const trim_input_t pkh = {REF_SPK_P2PKH, sizeof(REF_SPK_P2PKH), true,
+                              false};
+    const trim_input_t mixed[] = {wpkh_both, pkh};
+    const uint32_t p84[] = {84}, p49[] = {49}, p44[] = {44},
+                   p84_44[] = {84, 44};
+
+    check_trim_finalizes("P2WPKH with both utxo forms", NULL,
+                         make_trim_single_sig_psbt(&wpkh_both, p84, 1, ver),
+                         none);
+    check_trim_finalizes("P2SH-P2WPKH", NULL,
+                         make_trim_single_sig_psbt(&sh_wpkh, p49, 1, ver),
+                         none);
+    check_trim_finalizes("P2WPKH with only its previous transaction", NULL,
+                         make_trim_single_sig_psbt(&wpkh_prev, p84, 1, ver),
+                         prev_tx);
+    check_trim_finalizes("P2PKH", NULL,
+                         make_trim_single_sig_psbt(&pkh, p44, 1, ver), prev_tx);
+    check_trim_finalizes("P2WPKH and P2PKH inputs", NULL,
+                         make_trim_single_sig_psbt(mixed, p84_44, 2, ver),
+                         second_prev_tx);
+
+    check_trim_finalizes("wsh(sortedmulti)", TRIM_WSH_MULTI,
+                         make_trim_wsh_psbt(TRIM_WSH_MULTI, true, ver), none);
+    check_trim_finalizes("wsh with an executed pkh", TRIM_WSH_OR_B,
+                         make_trim_wsh_psbt(TRIM_WSH_OR_B, false, ver),
+                         origins);
+    check_trim_finalizes("wsh with a pkh not executed", TRIM_WSH_OR_D,
+                         make_trim_wsh_psbt(TRIM_WSH_OR_D, false, ver),
+                         origins);
+
+    const char *bip86[] = {TR_BIP86_OURS};
+    const char *tree[] = {TR_OURS_WITH_TREE};
+    const char *both[] = {TR_OURS_INTERNAL_AND_LEAF};
+    const char *pk_leaf[] = {TR_LEAF_OURS};
+    const char *pkh_leaf[] = {TR_PKH_LEAF_OURS};
+    check_trim_finalizes("P2TR key path", NULL,
+                         make_tr_psbt(bip86, 1, 0, 0, ver), none);
+    check_trim_finalizes("P2TR key path of a script tree", TR_OURS_WITH_TREE,
+                         make_tr_psbt(tree, 1, 0, 0, ver), none);
+    check_trim_finalizes("P2TR key path and leaf signed",
+                         TR_OURS_INTERNAL_AND_LEAF,
+                         make_tr_psbt(both, 1, 0, 0, ver), leaf);
+    check_trim_finalizes("P2TR script path, pk leaf", TR_LEAF_OURS,
+                         make_tr_psbt(pk_leaf, 1, 0, 0, ver), leaf);
+    check_trim_finalizes("P2TR script path, pkh leaf", TR_PKH_LEAF_OURS,
+                         make_tr_psbt(pkh_leaf, 1, 0, 0, ver),
+                         leaf_and_origins);
+  }
 }
 
 /* ================================================================
@@ -5391,6 +5736,7 @@ int main(void) {
   test_trim_leaves_out_previous_transactions();
   test_trim_psbt_v2_in_place();
   test_trim_v0_keeps_signatures();
+  test_trim_finalizes();
 
   key_unload();
 
