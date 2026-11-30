@@ -1211,12 +1211,52 @@ cleanup:
   return signatures_added;
 }
 
-/* Trimmed in place, of what weighs: previous transactions, key origins,
- * scripts the coordinator has and unknown fields. Everything a signature or
- * the transaction depends on stays, in the version the PSBT came in: a v2 PSBT
- * carries its transaction in its inputs and outputs, sequences and required
- * locktimes included, and its tx-modifiable flags as the signer rules left
- * them. Nothing is allocated, so nothing can fail. */
+/* BIP-174 input field types. */
+#define PSBT_IN_REDEEM_SCRIPT 0x04
+#define PSBT_IN_WITNESS_SCRIPT 0x05
+
+/* A key hash as miniscript's pk_h compiles it: OP_DUP OP_HASH160 <20 bytes>
+ * OP_EQUALVERIFY. A match inside other pushed data only keeps key origins
+ * that were not needed. */
+static bool script_has_key_hash(const unsigned char *script, size_t len) {
+  static const unsigned char prefix[] = {OP_DUP, OP_HASH160, HASH160_LEN};
+  const size_t pattern_len = sizeof(prefix) + HASH160_LEN + 1;
+  for (size_t i = 0; i + pattern_len <= len; i++)
+    if (memcmp(script + i, prefix, sizeof(prefix)) == 0 &&
+        script[i + pattern_len - 1] == OP_EQUALVERIFY)
+      return true;
+  return false;
+}
+
+static bool input_has_key_hash(const struct wally_psbt_input *in) {
+  static const uint32_t script_fields[] = {PSBT_IN_REDEEM_SCRIPT,
+                                           PSBT_IN_WITNESS_SCRIPT};
+  for (size_t i = 0; i < sizeof(script_fields) / sizeof(script_fields[0]);
+       i++) {
+    const struct wally_map_item *script =
+        wally_map_get_integer(&in->psbt_fields, script_fields[i]);
+    if (script && script_has_key_hash(script->value, script->value_len))
+      return true;
+  }
+  for (size_t i = 0; i < in->taproot_leaf_scripts.num_items; i++) {
+    const struct wally_map_item *leaf = &in->taproot_leaf_scripts.items[i];
+    if (script_has_key_hash(leaf->value, leaf->value_len))
+      return true;
+  }
+  return false;
+}
+
+/* Trimmed in place of what only a signer needs and the coordinator still
+ * holds: previous transactions, key origins, taproot internal keys, output
+ * scripts and unknown fields. What a finalizer needs stays, so the result
+ * finalizes on its own as well as combined with the PSBT that was sent: a
+ * previous transaction that is the only record of the script and amount an
+ * input spends, leaf scripts under a script-path signature, and key origins
+ * beside a key hash, where a finalizer finds the public key it stands for.
+ * The transaction stays in the version the PSBT came in: a v2 PSBT carries it
+ * in its inputs and outputs, sequences and required locktimes included, and
+ * its tx-modifiable flags as the signer rules left them. Nothing is
+ * allocated, so nothing can fail. */
 void psbt_trim(struct wally_psbt *psbt) {
   if (!psbt)
     return;
@@ -1226,12 +1266,16 @@ void psbt_trim(struct wally_psbt *psbt) {
 
   for (size_t i = 0; i < psbt->num_inputs; i++) {
     struct wally_psbt_input *in = &psbt->inputs[i];
-    wally_psbt_input_set_utxo(in, NULL);
+    if (in->witness_utxo)
+      wally_psbt_input_set_utxo(in, NULL);
     wally_psbt_input_set_taproot_internal_key(in, NULL, 0);
-    wally_map_clear(&in->keypaths);
-    wally_map_clear(&in->taproot_leaf_hashes);
-    wally_map_clear(&in->taproot_leaf_paths);
-    wally_map_clear(&in->taproot_leaf_scripts);
+    if (!in->taproot_leaf_signatures.num_items)
+      wally_map_clear(&in->taproot_leaf_scripts);
+    if (!input_has_key_hash(in)) {
+      wally_map_clear(&in->keypaths);
+      wally_map_clear(&in->taproot_leaf_hashes);
+      wally_map_clear(&in->taproot_leaf_paths);
+    }
     wally_map_clear(&in->unknowns);
   }
 

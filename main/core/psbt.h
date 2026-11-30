@@ -292,11 +292,12 @@ KERN_WARN_UNUSED_RESULT size_t psbt_sign(struct wally_psbt *psbt,
                                          psbt_sign_policy_t policy,
                                          psbt_sign_result_t *result);
 
-// Trim a signed PSBT in place to signatures and minimal validation data, in
-// the version it came in. It cannot fail.
-// Previous transactions are left out, though they are most of a PSBT's size:
-// they prove the amounts to the signer, and the coordinator that merges this
-// reply still holds the ones it sent.
+// Trim a signed PSBT in place to the transaction, its signatures and what
+// finalizing it takes, in the version it came in. It cannot fail.
+// Previous transactions are left out wherever a witness_utxo describes the
+// output spent, though they are most of a PSBT's size: they prove the amounts
+// to the signer, and the coordinator that merges this reply still holds the
+// ones it sent.
 void psbt_trim(struct wally_psbt *psbt);
 
 #endif // PSBT_H
