@@ -42,17 +42,17 @@
         ]
       },
       "locked": {
-        "lastModified": 1793658140,
-        "narHash": "sha256-6eb2LBlqeuRdhMYu0I6syPbI33GGg5SnYKLr4shRP90=",
+        "lastModified": 1796155263,
+        "narHash": "sha256-iS1ZPWNMnsIl2srB0aHg6hi5lYpUmCeiYOf0yPXqdnw=",
         "owner": "Sammyalhashe",
         "repo": "nixpkgs-esp-dev",
-        "rev": "b574e8e501dfa691814c87d4151043eb991d2be9",
+        "rev": "82c0b313fd12c084771a202b162fab6725683611",
         "type": "github"
       },
       "original": {
         "owner": "Sammyalhashe",
         "repo": "nixpkgs-esp-dev",
-        "rev": "b574e8e501dfa691814c87d4151043eb991d2be9",
+        "rev": "82c0b313fd12c084771a202b162fab6725683611",
         "type": "github"
       }
     },

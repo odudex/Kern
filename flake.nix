@@ -5,7 +5,7 @@
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
     # mirrexagon/nixpkgs-esp-dev#135 (ESP-IDF v6.1) plus a libpython3.14 fix for Linux.
     nixpkgs-esp-dev = {
-      url = "github:Sammyalhashe/nixpkgs-esp-dev/b574e8e501dfa691814c87d4151043eb991d2be9";
+      url = "github:Sammyalhashe/nixpkgs-esp-dev/82c0b313fd12c084771a202b162fab6725683611";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
@@ -75,7 +75,7 @@
               pkgs.mbedtls
               pkgs.SDL2
               pkgs.pkg-config
-              # ESP-IDF v6.1 with its toolchains and Python env (incl. esp-idf-sbom).
+              # ESP-IDF v6.1.1 with its toolchains and Python env (incl. esp-idf-sbom).
               pkgs.esp-idf-full
             ];
 
