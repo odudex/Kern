@@ -130,11 +130,6 @@ void key_confirmation_page_show(void) {
     lv_obj_clear_flag(key_confirmation_screen, LV_OBJ_FLAG_HIDDEN);
 }
 
-void key_confirmation_page_hide(void) {
-  if (key_confirmation_screen)
-    lv_obj_add_flag(key_confirmation_screen, LV_OBJ_FLAG_HIDDEN);
-}
-
 void key_confirmation_page_destroy(void) {
   session_cleanup_unregister(key_confirmation_page_destroy);
   ui_oneshot_cancel(&loading_timer);

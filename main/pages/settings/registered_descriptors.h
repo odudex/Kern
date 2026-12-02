@@ -17,7 +17,6 @@ void registered_descriptors_page_create(
     lv_obj_t *parent, void (*return_cb)(void),
     registered_descriptor_action_cb_t action_cb);
 void registered_descriptors_page_show(void);
-void registered_descriptors_page_hide(void);
 void registered_descriptors_page_destroy(void);
 
 #endif // REGISTERED_DESCRIPTORS_H

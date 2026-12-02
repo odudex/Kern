@@ -151,10 +151,6 @@ bool psbt_fee_is_trusted_for_signing(const struct wally_psbt *psbt,
   return any;
 }
 
-uint64_t psbt_get_input_value(const struct wally_psbt *psbt, size_t index) {
-  return psbt_get_input_amount(psbt, index).value;
-}
-
 /* 21 million BTC. libwally already rejects a transaction whose outputs exceed
  * the supply, so this only backstops a total assembled some other way -- but
  * it is what keeps the sum below from silently wrapping. */

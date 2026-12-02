@@ -21,11 +21,6 @@ void capture_entropy_page_create(lv_obj_t *parent, void (*return_cb)(void));
 void capture_entropy_page_show(void);
 
 /**
- * @brief Hide the capture entropy page
- */
-void capture_entropy_page_hide(void);
-
-/**
  * @brief Destroy the capture entropy page and free resources
  */
 void capture_entropy_page_destroy(void);
@@ -48,10 +43,5 @@ bool capture_entropy_get_hash(uint8_t *hash_out);
  * @return true if entropy hash is available, false otherwise
  */
 bool capture_entropy_has_result(void);
-
-/**
- * @brief Clear any captured entropy
- */
-void capture_entropy_clear(void);
 
 #endif // CAPTURE_ENTROPY_H

@@ -59,7 +59,7 @@ lv_obj_t *qr_create_optimal(lv_obj_t *parent, int32_t size, const char *text);
  * @brief Resize an existing QR widget's canvas.
  *
  * Reallocates the draw buffer and clears it, so the caller must re-encode
- * (qr_update_optimal/qr_update_binary) afterwards to repaint.
+ * (qr_update_optimal) afterwards to repaint.
  *
  * @param qr_obj QR widget created by qr_create_optimal()
  * @param size New widget size in pixels
@@ -70,7 +70,7 @@ void qr_resize(lv_obj_t *qr_obj, int32_t size);
  * @brief Override the light-module (background) color of a QR widget.
  *
  * The blit step resets the palette to pure white on every encode, so this
- * must be re-applied after each qr_update_optimal/qr_update_binary call.
+ * must be re-applied after each qr_update_optimal call.
  *
  * @param qr_obj QR widget (canvas)
  * @param color Color for the light modules
@@ -80,8 +80,8 @@ void qr_set_light_color(lv_obj_t *qr_obj, lv_color_t color);
 /**
  * @brief Encode text/binary into a module buffer without drawing.
  *
- * Mirrors the encode step of qr_update_optimal/qr_update_binary (LOW ECC, auto
- * version/mask, boost). The buffer must hold at least QR_CODE_BUF_LEN bytes.
+ * Mirrors the encode step of qr_update_optimal (LOW ECC, auto version/mask,
+ * boost). The buffer must hold at least QR_CODE_BUF_LEN bytes.
  * Module bits can then be read with the qrcodegen API or drawn via
  * qr_draw_region(). Returns the module count (side length), or 0 on failure.
  *
@@ -140,19 +140,5 @@ void qr_draw_region(lv_obj_t *qr_obj, const uint8_t *qr_buf, int x0, int y0,
  *         string is not a lowercase bech32 string
  */
 KERN_WARN_UNUSED_RESULT char *qr_bech32_to_upper(const char *text);
-
-/**
- * @brief Update QR code with binary data encoding
- *
- * Encodes binary data using byte mode QR encoding.
- *
- * @param qr_obj LVGL QR code object (canvas)
- * @param data Binary data to encode
- * @param len Length of the data
- * @param result Optional pointer to receive encoding result info
- * @return LV_RESULT_OK on success, LV_RESULT_INVALID on failure
- */
-lv_result_t qr_update_binary(lv_obj_t *qr_obj, const unsigned char *data,
-                             size_t len, qr_encode_result_t *result);
 
 #endif // UI_QR_WIDGET_H

@@ -348,16 +348,6 @@ void pin_page_create(lv_obj_t *parent, pin_page_mode_t mode,
   }
 }
 
-void pin_page_show(void) {
-  if (pin_ctx.page_screen)
-    lv_obj_clear_flag(pin_ctx.page_screen, LV_OBJ_FLAG_HIDDEN);
-}
-
-void pin_page_hide(void) {
-  if (pin_ctx.page_screen)
-    lv_obj_add_flag(pin_ctx.page_screen, LV_OBJ_FLAG_HIDDEN);
-}
-
 void pin_page_destroy(void) {
   session_cleanup_unregister(pin_page_destroy);
   ui_oneshot_cancel(&pin_ctx.processing_timer);

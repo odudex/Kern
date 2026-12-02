@@ -107,36 +107,6 @@ int qr_encode_binary(const uint8_t *data, size_t len, uint8_t *qr_buf) {
   return ok ? qrcodegen_getSize(qr_buf) : 0;
 }
 
-lv_result_t qr_update_binary(lv_obj_t *qr_obj, const unsigned char *data,
-                             size_t len, qr_encode_result_t *result) {
-  if (!qr_obj)
-    return LV_RESULT_INVALID;
-
-  lv_draw_buf_t *draw_buf = lv_canvas_get_draw_buf(qr_obj);
-  if (!draw_buf)
-    return LV_RESULT_INVALID;
-
-  uint8_t *qr_buf = malloc(QR_CODE_BUF_LEN);
-  if (!qr_buf)
-    return LV_RESULT_INVALID;
-
-  int modules = qr_encode_binary(data, len, qr_buf);
-  if (modules <= 0) {
-    SECURE_FREE_BUFFER(qr_buf, QR_CODE_BUF_LEN);
-    return LV_RESULT_INVALID;
-  }
-
-  int32_t scale = draw_buf->header.w / modules;
-  if (result) {
-    result->modules = modules;
-    result->scale = scale;
-  }
-
-  qr_blit_region(qr_obj, qr_buf, 0, 0, modules, modules, scale, modules, 0, 0);
-  SECURE_FREE_BUFFER(qr_buf, QR_CODE_BUF_LEN);
-  return LV_RESULT_OK;
-}
-
 lv_obj_t *qr_create_optimal(lv_obj_t *parent, int32_t size, const char *text) {
   if (!parent)
     return NULL;

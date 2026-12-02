@@ -23,7 +23,6 @@ void key_confirmation_page_create(lv_obj_t *parent, void (*return_cb)(void),
                                   void (*success_cb)(void), const char *content,
                                   size_t content_len);
 void key_confirmation_page_show(void);
-void key_confirmation_page_hide(void);
 void key_confirmation_page_destroy(void);
 
 #endif // KEY_CONFIRMATION_H

@@ -582,12 +582,6 @@ void qr_viewer_page_show(void) {
   }
 }
 
-void qr_viewer_page_hide(void) {
-  if (s.screen) {
-    lv_obj_add_flag(s.screen, LV_OBJ_FLAG_HIDDEN);
-  }
-}
-
 void qr_viewer_page_destroy(void) {
   session_cleanup_unregister(qr_viewer_page_destroy);
   if (s.animation_timer)

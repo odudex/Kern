@@ -20,7 +20,6 @@ void store_descriptor_page_create_for_descriptor(
     storage_descriptor_format_t format,
     const struct wally_descriptor *descriptor);
 void store_descriptor_page_show(void);
-void store_descriptor_page_hide(void);
 void store_descriptor_page_destroy(void);
 
 #endif /* STORE_DESCRIPTOR_H */

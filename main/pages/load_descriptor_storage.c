@@ -349,8 +349,6 @@ void load_descriptor_storage_page_create(lv_obj_t *parent,
 
 void load_descriptor_storage_page_show(void) { browser_show(); }
 
-void load_descriptor_storage_page_hide(void) { browser_hide(); }
-
 void load_descriptor_storage_page_destroy(void) {
   session_cleanup_unregister(load_descriptor_storage_page_destroy);
   free(pending_bip138);
