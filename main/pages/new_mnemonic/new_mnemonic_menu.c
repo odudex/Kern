@@ -62,6 +62,7 @@ static void return_from_entropy_from_camera_cb(void) {
 }
 
 static void return_from_manual_input_cb(void) {
+  mnemonic_editor_page_destroy();
   manual_input_page_destroy();
   new_mnemonic_menu_page_show();
 }
@@ -73,6 +74,8 @@ static void return_from_mnemonic_editor_cb(void) {
 
 static void success_from_key_confirmation_cb(void) {
   key_confirmation_page_destroy();
+  mnemonic_editor_page_destroy();
+  manual_input_page_destroy();
   new_mnemonic_menu_page_destroy();
   home_page_create(lv_screen_active());
   home_page_show();
