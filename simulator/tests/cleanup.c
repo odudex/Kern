@@ -29,7 +29,7 @@
 #include "ui/input_helpers.h"
 #include "ui/nav.h"
 #include "ui/theme_widgets.h"
-#include "utils/session.h"
+#include "ui/session.h"
 #include "utils/session_cleanup.h"
 #include "utils/worker_task.h"
 #include "deflate_codec.h"

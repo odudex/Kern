@@ -154,7 +154,6 @@ set(APP_UTIL_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/utils/camera_pipeline.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/utils/dice_quality.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/utils/estimated_entropy.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../main/utils/session.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/utils/utf8.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/utils/text_file.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/utils/worker_task.c
@@ -227,6 +226,7 @@ set(APP_UI_SOURCES
     ${APP_UI_DIR}/key_info.c
     ${APP_UI_DIR}/text_fit.c
     ${APP_UI_DIR}/sankey.c
+    ${APP_UI_DIR}/session.c
     ${APP_UI_DIR}/settings_row.c
 )
 
