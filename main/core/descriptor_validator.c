@@ -53,14 +53,6 @@ static validation_context_t *current_ctx = NULL;
 static uint32_t next_generation = 1;
 static uint32_t pending_generation = 0;
 
-/* Last duplicate descriptor ID stashed by descriptor_validate_and_load before
- * delivering VALIDATION_DUPLICATE. The page layer fetches this via
- * descriptor_validator_get_duplicate_id() and renders the toast itself, so
- * core stays UI-free. Cleared at the start of each validate_and_load call. */
-static char last_duplicate_id[REGISTRY_ID_MAX_LEN];
-/* Session id of the descriptor registered by the last successful load. */
-static char last_loaded_id[REGISTRY_ID_MAX_LEN];
-
 static descriptor_validation_result_t
 parse_descriptor_for_wallet(const char *descriptor_str,
                             struct wally_descriptor **descriptor_out) {
@@ -104,15 +96,32 @@ static void cleanup_context(void) {
   pending_generation = 0;
 }
 
-static void complete_validation(descriptor_validation_result_t result) {
+static void deliver_outcome(validation_complete_cb cb, void *user_data,
+                            descriptor_validation_result_t result,
+                            const char *registry_id) {
+  if (!cb)
+    return;
+  descriptor_validation_outcome_t outcome = {.result = result};
+  if (registry_id && registry_id[0] != '\0')
+    snprintf(outcome.registry_id, sizeof(outcome.registry_id), "%s",
+             registry_id);
+  cb(&outcome, user_data);
+}
+
+static void complete_validation_with_id(descriptor_validation_result_t result,
+                                        const char *registry_id) {
   if (current_ctx && current_ctx->callback) {
     validation_complete_cb cb = current_ctx->callback;
     void *user_data = current_ctx->user_data;
     cleanup_context();
-    cb(result, user_data);
+    deliver_outcome(cb, user_data, result, registry_id);
   } else {
     cleanup_context();
   }
+}
+
+static void complete_validation(descriptor_validation_result_t result) {
+  complete_validation_with_id(result, NULL);
 }
 
 void descriptor_validation_cancel(void) { cleanup_context(); }
@@ -499,9 +508,8 @@ static void session_register_current_descriptor(void) {
   if (!registry_set_label(id, label))
     ESP_LOGW(TAG, "Failed to label session descriptor '%s'", id);
 
-  if (!current_ctx->watch_only)
-    snprintf(last_loaded_id, sizeof(last_loaded_id), "%s", id);
-  complete_validation(VALIDATION_SUCCESS);
+  const char *loaded_id = current_ctx->watch_only ? NULL : id;
+  complete_validation_with_id(VALIDATION_SUCCESS, loaded_id);
 }
 
 // Callback after user confirms/declines descriptor info
@@ -716,23 +724,21 @@ validation_begin(const char *descriptor_str, validation_complete_cb callback,
                  struct wally_descriptor **out) {
   *out = NULL;
   cleanup_context();
-  last_duplicate_id[0] = '\0';
-  last_loaded_id[0] = '\0';
 
   if (!descriptor_str || !callback) {
-    if (callback)
-      callback(VALIDATION_INTERNAL_ERROR, user_data);
+    deliver_outcome(callback, user_data, VALIDATION_INTERNAL_ERROR, NULL);
     return VALIDATION_INTERNAL_ERROR;
   }
 
   if (descriptor_text_has_uppercase_hardened(descriptor_str)) {
-    callback(VALIDATION_INVALID_HARDENED_NOTATION, user_data);
+    deliver_outcome(callback, user_data, VALIDATION_INVALID_HARDENED_NOTATION,
+                    NULL);
     return VALIDATION_INVALID_HARDENED_NOTATION;
   }
 
   current_ctx = malloc(sizeof(validation_context_t));
   if (!current_ctx) {
-    callback(VALIDATION_INTERNAL_ERROR, user_data);
+    deliver_outcome(callback, user_data, VALIDATION_INTERNAL_ERROR, NULL);
     return VALIDATION_INTERNAL_ERROR;
   }
   memset(current_ctx, 0, sizeof(validation_context_t));
@@ -743,7 +749,7 @@ validation_begin(const char *descriptor_str, validation_complete_cb callback,
   current_ctx->descriptor_str = strdup(descriptor_str);
   if (!current_ctx->descriptor_str) {
     cleanup_context();
-    callback(VALIDATION_INTERNAL_ERROR, user_data);
+    deliver_outcome(callback, user_data, VALIDATION_INTERNAL_ERROR, NULL);
     return VALIDATION_INTERNAL_ERROR;
   }
 
@@ -833,9 +839,7 @@ static bool checksum_and_dedup(struct wally_descriptor *descriptor) {
   if (registry_session_has_duplicate_scripts(descriptor, existing_id,
                                              sizeof(existing_id))) {
     wally_descriptor_free(descriptor);
-    strncpy(last_duplicate_id, existing_id, sizeof(last_duplicate_id) - 1);
-    last_duplicate_id[sizeof(last_duplicate_id) - 1] = '\0';
-    complete_validation(VALIDATION_DUPLICATE);
+    complete_validation_with_id(VALIDATION_DUPLICATE, existing_id);
     return false;
   }
   return true;
@@ -849,7 +853,7 @@ void descriptor_validate_and_load(const char *descriptor_str,
   if (descriptor_str && callback &&
       (!key_is_loaded() || !wallet_is_initialized())) {
     cleanup_context();
-    callback(VALIDATION_INTERNAL_ERROR, user_data);
+    deliver_outcome(callback, user_data, VALIDATION_INTERNAL_ERROR, NULL);
     return;
   }
 
@@ -926,7 +930,7 @@ void descriptor_validate_and_load_watch_only(
    * mark keys that only claim its fingerprint as ours. */
   if (descriptor_str && callback && key_is_loaded()) {
     cleanup_context();
-    callback(VALIDATION_INTERNAL_ERROR, user_data);
+    deliver_outcome(callback, user_data, VALIDATION_INTERNAL_ERROR, NULL);
     return;
   }
 
@@ -942,23 +946,4 @@ void descriptor_validate_and_load_watch_only(
     return;
 
   watch_only_show_info(descriptor);
-}
-
-bool descriptor_validator_get_loaded_id(char *out, size_t out_len) {
-  if (!out || out_len == 0 || last_loaded_id[0] == '\0' ||
-      strlen(last_loaded_id) >= out_len)
-    return false;
-  strncpy(out, last_loaded_id, out_len);
-  out[out_len - 1] = '\0';
-  return true;
-}
-
-bool descriptor_validator_get_duplicate_id(char *out, size_t out_len) {
-  if (!out || out_len == 0 || last_duplicate_id[0] == '\0')
-    return false;
-  if (strlen(last_duplicate_id) >= out_len)
-    return false;
-  strncpy(out, last_duplicate_id, out_len);
-  out[out_len - 1] = '\0';
-  return true;
 }

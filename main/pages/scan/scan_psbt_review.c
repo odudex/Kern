@@ -74,11 +74,12 @@ static void psbt_desc_menu_back_cb(void) {
   scan_psbt_resume_review(false);
 }
 
-static void psbt_descriptor_validation_cb(descriptor_validation_result_t result,
-                                          void *user_data) {
+static void
+psbt_descriptor_validation_cb(const descriptor_validation_outcome_t *outcome,
+                              void *user_data) {
   (void)user_data;
-  if (result != VALIDATION_SUCCESS)
-    descriptor_loader_show_error(result);
+  if (outcome->result != VALIDATION_SUCCESS)
+    descriptor_loader_show_error(outcome);
   scan_psbt_resume_review(true);
 }
 
