@@ -33,6 +33,9 @@ int theme_screen_height(void);
 int theme_min_dim(void);
 // True when the display is wider than tall.
 bool theme_is_landscape(void);
+// True on compact displays (e.g. 320x480) where vertical height cannot fit an
+// auxiliary reveal band above the full keyboard simultaneously.
+bool theme_is_compact_display(void);
 
 // Theme sizing constants, all proportional to min_dim (the shorter screen
 // axis) so they stay compact and tappable in either orientation.

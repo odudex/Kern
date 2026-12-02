@@ -232,6 +232,8 @@ set(APP_UI_SOURCES
 # --- PIN pages ---
 set(PIN_PAGE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/pages/pin/pin_page.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../main/pages/pin/pin_unlock.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../main/pages/pin/pin_setup.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/pages/pin/pin_settings.c
 )
 

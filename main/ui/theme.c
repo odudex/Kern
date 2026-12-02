@@ -106,6 +106,7 @@ int theme_screen_width(void) { return scr_w; }
 int theme_screen_height(void) { return scr_h; }
 int theme_min_dim(void) { return scr_min_dim; }
 bool theme_is_landscape(void) { return scr_w >= scr_h; }
+bool theme_is_compact_display(void) { return scr_min_dim < 480 || scr_h < 600; }
 
 int theme_button_width(void) { return sz_button_width; }
 int theme_button_height(void) { return sz_button_height; }
