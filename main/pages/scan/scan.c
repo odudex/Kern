@@ -414,17 +414,9 @@ void scan_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
   qr_scanner_page_show();
 }
 
-void scan_page_show(void) {
-  if (scan_ctx.screen) {
-    lv_obj_clear_flag(scan_ctx.screen, LV_OBJ_FLAG_HIDDEN);
-  }
-}
+void scan_page_show(void) { ui_show(scan_ctx.screen); }
 
-void scan_page_hide(void) {
-  if (scan_ctx.screen) {
-    lv_obj_add_flag(scan_ctx.screen, LV_OBJ_FLAG_HIDDEN);
-  }
-}
+void scan_page_hide(void) { ui_hide(scan_ctx.screen); }
 
 void scan_page_destroy(void) {
   session_cleanup_unregister(scan_page_destroy);

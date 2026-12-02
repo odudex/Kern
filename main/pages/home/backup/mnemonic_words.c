@@ -137,15 +137,9 @@ void mnemonic_words_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
   lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -theme_default_padding());
 }
 
-void mnemonic_words_page_show(void) {
-  if (mnemonic_screen)
-    lv_obj_clear_flag(mnemonic_screen, LV_OBJ_FLAG_HIDDEN);
-}
+void mnemonic_words_page_show(void) { ui_show(mnemonic_screen); }
 
-void mnemonic_words_page_hide(void) {
-  if (mnemonic_screen)
-    lv_obj_add_flag(mnemonic_screen, LV_OBJ_FLAG_HIDDEN);
-}
+void mnemonic_words_page_hide(void) { ui_hide(mnemonic_screen); }
 
 void mnemonic_words_page_destroy(void) {
   session_cleanup_unregister(mnemonic_words_page_destroy);

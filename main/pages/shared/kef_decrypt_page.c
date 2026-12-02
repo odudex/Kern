@@ -204,17 +204,13 @@ void kef_decrypt_page_create(lv_obj_t *parent, void (*return_cb)(void),
 }
 
 void kef_decrypt_page_show(void) {
-  if (s.kef_screen)
-    lv_obj_clear_flag(s.kef_screen, LV_OBJ_FLAG_HIDDEN);
-  if (s.text_input.keyboard)
-    lv_obj_clear_flag(s.text_input.keyboard, LV_OBJ_FLAG_HIDDEN);
+  ui_show(s.kef_screen);
+  ui_show(s.text_input.keyboard);
 }
 
 void kef_decrypt_page_hide(void) {
-  if (s.kef_screen)
-    lv_obj_add_flag(s.kef_screen, LV_OBJ_FLAG_HIDDEN);
-  if (s.text_input.keyboard)
-    lv_obj_add_flag(s.text_input.keyboard, LV_OBJ_FLAG_HIDDEN);
+  ui_hide(s.kef_screen);
+  ui_hide(s.text_input.keyboard);
 }
 
 void kef_decrypt_page_destroy(void) {

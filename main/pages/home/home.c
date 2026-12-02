@@ -179,15 +179,11 @@ void home_page_create(lv_obj_t *parent) {
 }
 
 void home_page_show(void) {
-  if (s.screen)
-    lv_obj_clear_flag(s.screen, LV_OBJ_FLAG_HIDDEN);
-  if (s.main_menu)
-    ui_menu_show(s.main_menu);
+  ui_show(s.screen);
+  ui_menu_show(s.main_menu);
 }
 
 void home_page_hide(void) {
-  if (s.screen)
-    lv_obj_add_flag(s.screen, LV_OBJ_FLAG_HIDDEN);
-  if (s.main_menu)
-    ui_menu_hide(s.main_menu);
+  ui_hide(s.screen);
+  ui_menu_hide(s.main_menu);
 }

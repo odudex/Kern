@@ -78,18 +78,15 @@ void pin_handle_unlock_submit(const char *text, size_t len) {
 
 static void continue_btn_cb(lv_event_t *e) {
   (void)e;
-  if (pin_ctx.words_container)
-    lv_obj_add_flag(pin_ctx.words_container, LV_OBJ_FLAG_HIDDEN);
-  if (pin_ctx.words_warning)
-    lv_obj_add_flag(pin_ctx.words_warning, LV_OBJ_FLAG_HIDDEN);
+  ui_hide(pin_ctx.words_container);
+  ui_hide(pin_ctx.words_warning);
   pin_ctx.words_visible = false;
   // Keep keystroke_cache populated so identical prefix won't retrigger
   if (pin_ctx.continue_btn) {
     lv_obj_delete(pin_ctx.continue_btn);
     pin_ctx.continue_btn = NULL;
   }
-  if (pin_ctx.text_input.keyboard)
-    lv_obj_clear_flag(pin_ctx.text_input.keyboard, LV_OBJ_FLAG_HIDDEN);
+  ui_show(pin_ctx.text_input.keyboard);
   if (pin_ctx.text_input.textarea)
     lv_obj_clear_state(pin_ctx.text_input.textarea, LV_STATE_DISABLED);
 }

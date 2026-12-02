@@ -61,8 +61,7 @@ static void detail_back_cb(lv_event_t *e) {
     lv_obj_del(detail_screen);
     detail_screen = NULL;
   }
-  if (action_menu)
-    ui_menu_show(action_menu);
+  ui_menu_show(action_menu);
 }
 
 static void view_descriptor_cb(void) {
@@ -76,8 +75,7 @@ static void view_descriptor_cb(void) {
   if (!descriptor_string_from_descriptor(entry->desc, &desc_str))
     return;
 
-  if (action_menu)
-    ui_menu_hide(action_menu);
+  ui_menu_hide(action_menu);
   if (detail_screen) {
     lv_obj_del(detail_screen);
     detail_screen = NULL;
@@ -139,8 +137,7 @@ static void action_menu_back_cb(void) {
     ui_menu_destroy(action_menu);
     action_menu = NULL;
   }
-  if (rd_menu)
-    ui_menu_show(rd_menu);
+  ui_menu_show(rd_menu);
 }
 
 static void emit_action(registered_descriptor_action_t action) {
@@ -308,8 +305,7 @@ void registered_descriptors_page_create(
 }
 
 void registered_descriptors_page_show(void) {
-  if (rd_screen)
-    lv_obj_clear_flag(rd_screen, LV_OBJ_FLAG_HIDDEN);
+  ui_show(rd_screen);
   if (detail_screen)
     lv_obj_clear_flag(detail_screen, LV_OBJ_FLAG_HIDDEN);
   else if (action_menu)

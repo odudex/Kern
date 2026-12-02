@@ -552,21 +552,15 @@ void public_key_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
 }
 
 void public_key_page_show(void) {
-  if (s.screen)
-    lv_obj_clear_flag(s.screen, LV_OBJ_FLAG_HIDDEN);
-  if (s.back_button)
-    lv_obj_clear_flag(s.back_button, LV_OBJ_FLAG_HIDDEN);
-  if (s.settings_button)
-    lv_obj_clear_flag(s.settings_button, LV_OBJ_FLAG_HIDDEN);
+  ui_show(s.screen);
+  ui_show(s.back_button);
+  ui_show(s.settings_button);
 }
 
 void public_key_page_hide(void) {
-  if (s.screen)
-    lv_obj_add_flag(s.screen, LV_OBJ_FLAG_HIDDEN);
-  if (s.back_button)
-    lv_obj_add_flag(s.back_button, LV_OBJ_FLAG_HIDDEN);
-  if (s.settings_button)
-    lv_obj_add_flag(s.settings_button, LV_OBJ_FLAG_HIDDEN);
+  ui_hide(s.screen);
+  ui_hide(s.back_button);
+  ui_hide(s.settings_button);
 }
 
 void public_key_page_destroy(void) {

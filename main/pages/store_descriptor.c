@@ -267,10 +267,7 @@ void store_descriptor_page_create_for_descriptor(
   }
 }
 
-void store_descriptor_page_show(void) {
-  if (main_screen)
-    lv_obj_clear_flag(main_screen, LV_OBJ_FLAG_HIDDEN);
-}
+void store_descriptor_page_show(void) { ui_show(main_screen); }
 
 void store_descriptor_page_destroy(void) {
   session_cleanup_unregister(store_descriptor_page_destroy);

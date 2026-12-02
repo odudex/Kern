@@ -495,3 +495,13 @@ lv_obj_t *theme_create_qr_container(lv_obj_t *parent, int32_t size,
   lv_obj_clear_flag(cont, LV_OBJ_FLAG_SCROLLABLE);
   return cont;
 }
+
+void ui_show(lv_obj_t *obj) {
+  if (obj)
+    lv_obj_remove_flag(obj, LV_OBJ_FLAG_HIDDEN);
+}
+
+void ui_hide(lv_obj_t *obj) {
+  if (obj)
+    lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
+}

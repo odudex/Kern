@@ -175,15 +175,9 @@ void store_mnemonic_page_create(lv_obj_t *parent, void (*return_cb)(void),
                           compact_seedqr_data, compact_seedqr_len, NULL, true);
 }
 
-void store_mnemonic_page_show(void) {
-  if (main_screen)
-    lv_obj_clear_flag(main_screen, LV_OBJ_FLAG_HIDDEN);
-}
+void store_mnemonic_page_show(void) { ui_show(main_screen); }
 
-void store_mnemonic_page_hide(void) {
-  if (main_screen)
-    lv_obj_add_flag(main_screen, LV_OBJ_FLAG_HIDDEN);
-}
+void store_mnemonic_page_hide(void) { ui_hide(main_screen); }
 
 void store_mnemonic_page_destroy(void) {
   session_cleanup_unregister(store_mnemonic_page_destroy);

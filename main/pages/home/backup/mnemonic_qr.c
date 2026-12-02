@@ -225,15 +225,9 @@ void mnemonic_qr_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
   update_qr_code();
 }
 
-void mnemonic_qr_page_show(void) {
-  if (s.screen)
-    lv_obj_clear_flag(s.screen, LV_OBJ_FLAG_HIDDEN);
-}
+void mnemonic_qr_page_show(void) { ui_show(s.screen); }
 
-void mnemonic_qr_page_hide(void) {
-  if (s.screen)
-    lv_obj_add_flag(s.screen, LV_OBJ_FLAG_HIDDEN);
-}
+void mnemonic_qr_page_hide(void) { ui_hide(s.screen); }
 
 void mnemonic_qr_page_destroy(void) {
   session_cleanup_unregister(mnemonic_qr_page_destroy);

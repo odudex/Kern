@@ -36,8 +36,7 @@ static void destroy_threshold_page(void);
 
 static void change_pin_done(void) {
   pin_page_destroy();
-  if (settings_menu)
-    ui_menu_show(settings_menu);
+  ui_menu_show(settings_menu);
 }
 
 // PIN was already verified to enter this page, so go straight to setup
@@ -142,10 +141,7 @@ void pin_settings_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
   ui_menu_add_entry(settings_menu, "Disable PIN", disable_pin_cb);
 }
 
-void pin_settings_page_show(void) {
-  if (settings_menu)
-    ui_menu_show(settings_menu);
-}
+void pin_settings_page_show(void) { ui_menu_show(settings_menu); }
 
 void pin_settings_page_destroy(void) {
   session_cleanup_unregister(pin_settings_page_destroy);

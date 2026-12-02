@@ -145,8 +145,7 @@ static void update_display(void) {
 
   if (rolls_count == 0) {
     lv_label_set_text(rolls_label, "_");
-    if (truncate_label)
-      lv_obj_add_flag(truncate_label, LV_OBJ_FLAG_HIDDEN);
+    ui_hide(truncate_label);
   } else {
     char display[MAX_ROLLS + 2];
     snprintf(display, sizeof(display), "%s_", rolls_string);
@@ -337,15 +336,9 @@ void dice_rolls_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
   create_word_count_menu();
 }
 
-void dice_rolls_page_show(void) {
-  if (dice_rolls_screen)
-    lv_obj_clear_flag(dice_rolls_screen, LV_OBJ_FLAG_HIDDEN);
-}
+void dice_rolls_page_show(void) { ui_show(dice_rolls_screen); }
 
-void dice_rolls_page_hide(void) {
-  if (dice_rolls_screen)
-    lv_obj_add_flag(dice_rolls_screen, LV_OBJ_FLAG_HIDDEN);
-}
+void dice_rolls_page_hide(void) { ui_hide(dice_rolls_screen); }
 
 void dice_rolls_page_destroy(void) {
   session_cleanup_unregister(dice_rolls_page_destroy);

@@ -148,15 +148,9 @@ void new_mnemonic_menu_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
   ui_menu_show(new_mnemonic_menu);
 }
 
-void new_mnemonic_menu_page_show(void) {
-  if (new_mnemonic_menu)
-    ui_menu_show(new_mnemonic_menu);
-}
+void new_mnemonic_menu_page_show(void) { ui_menu_show(new_mnemonic_menu); }
 
-void new_mnemonic_menu_page_hide(void) {
-  if (new_mnemonic_menu)
-    ui_menu_hide(new_mnemonic_menu);
-}
+void new_mnemonic_menu_page_hide(void) { ui_menu_hide(new_mnemonic_menu); }
 
 void new_mnemonic_menu_page_destroy(void) {
   session_cleanup_unregister(new_mnemonic_menu_page_destroy);

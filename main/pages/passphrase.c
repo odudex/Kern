@@ -94,17 +94,13 @@ void passphrase_page_create(lv_obj_t *parent, void (*return_cb)(void),
 }
 
 void passphrase_page_show(void) {
-  if (passphrase_screen)
-    lv_obj_clear_flag(passphrase_screen, LV_OBJ_FLAG_HIDDEN);
-  if (text_input.keyboard)
-    lv_obj_clear_flag(text_input.keyboard, LV_OBJ_FLAG_HIDDEN);
+  ui_show(passphrase_screen);
+  ui_show(text_input.keyboard);
 }
 
 void passphrase_page_hide(void) {
-  if (passphrase_screen)
-    lv_obj_add_flag(passphrase_screen, LV_OBJ_FLAG_HIDDEN);
-  if (text_input.keyboard)
-    lv_obj_add_flag(text_input.keyboard, LV_OBJ_FLAG_HIDDEN);
+  ui_hide(passphrase_screen);
+  ui_hide(text_input.keyboard);
 }
 
 void passphrase_page_destroy(void) {

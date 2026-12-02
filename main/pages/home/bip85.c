@@ -162,8 +162,7 @@ static void create_result_ui(void) {
   char fingerprint_text[32];
 
   cleanup_flow_ui();
-  if (bip85_screen)
-    lv_obj_clear_flag(bip85_screen, LV_OBJ_FLAG_HIDDEN);
+  ui_show(bip85_screen);
 
   result_header = theme_create_flex_row(bip85_screen);
   lv_obj_set_style_pad_column(result_header, 8, 0);
@@ -256,8 +255,7 @@ static void open_index_keypad(void) {
 static void on_word_count_selected(int word_count) {
   selected_word_count = word_count;
   selected_child_index = 0;
-  if (bip85_screen)
-    lv_obj_add_flag(bip85_screen, LV_OBJ_FLAG_HIDDEN);
+  ui_hide(bip85_screen);
   open_index_keypad();
 }
 
@@ -268,8 +266,7 @@ static void word_count_back_cb(void) {
 
 static void create_word_count_menu(void) {
   cleanup_flow_ui();
-  if (bip85_screen)
-    lv_obj_clear_flag(bip85_screen, LV_OBJ_FLAG_HIDDEN);
+  ui_show(bip85_screen);
   ui_word_count_selector_create(bip85_screen, word_count_back_cb,
                                 on_word_count_selected);
 }
@@ -290,14 +287,10 @@ void bip85_page_create(lv_obj_t *parent, void (*return_cb)(void),
   create_word_count_menu();
 }
 
-void bip85_page_show(void) {
-  if (bip85_screen)
-    lv_obj_clear_flag(bip85_screen, LV_OBJ_FLAG_HIDDEN);
-}
+void bip85_page_show(void) { ui_show(bip85_screen); }
 
 void bip85_page_hide(void) {
-  if (bip85_screen)
-    lv_obj_add_flag(bip85_screen, LV_OBJ_FLAG_HIDDEN);
+  ui_hide(bip85_screen);
   ui_numeric_keypad_close(&index_keypad);
 }
 

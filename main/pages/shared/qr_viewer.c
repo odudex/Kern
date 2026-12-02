@@ -66,10 +66,8 @@ static void hide_controls(void) {
     lv_timer_del(s.controls_timer);
     s.controls_timer = NULL;
   }
-  if (s.settings_button)
-    lv_obj_add_flag(s.settings_button, LV_OBJ_FLAG_HIDDEN);
-  if (s.done_button)
-    lv_obj_add_flag(s.done_button, LV_OBJ_FLAG_HIDDEN);
+  ui_hide(s.settings_button);
+  ui_hide(s.done_button);
 }
 
 static void controls_timer_cb(lv_timer_t *timer) {
@@ -576,11 +574,7 @@ void qr_viewer_attach_fullscreen(lv_obj_t *obj, const char *content,
   lv_obj_add_event_cb(obj, fullscreen_delete_cb, LV_EVENT_DELETE, ctx);
 }
 
-void qr_viewer_page_show(void) {
-  if (s.screen) {
-    lv_obj_clear_flag(s.screen, LV_OBJ_FLAG_HIDDEN);
-  }
-}
+void qr_viewer_page_show(void) { ui_show(s.screen); }
 
 void qr_viewer_page_destroy(void) {
   session_cleanup_unregister(qr_viewer_page_destroy);

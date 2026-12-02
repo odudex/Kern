@@ -192,15 +192,9 @@ void entropy_from_camera_page_create(lv_obj_t *parent,
   create_word_count_menu();
 }
 
-void entropy_from_camera_page_show(void) {
-  if (entropy_screen)
-    lv_obj_clear_flag(entropy_screen, LV_OBJ_FLAG_HIDDEN);
-}
+void entropy_from_camera_page_show(void) { ui_show(entropy_screen); }
 
-void entropy_from_camera_page_hide(void) {
-  if (entropy_screen)
-    lv_obj_add_flag(entropy_screen, LV_OBJ_FLAG_HIDDEN);
-}
+void entropy_from_camera_page_hide(void) { ui_hide(entropy_screen); }
 
 void entropy_from_camera_page_destroy(void) {
   session_cleanup_unregister(entropy_from_camera_page_destroy);

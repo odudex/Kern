@@ -123,8 +123,7 @@ static void from_qr_code_cb(void) {
 }
 
 static void start_words_input(int word_count) {
-  if (manual_method_menu)
-    ui_menu_hide(manual_method_menu);
+  ui_menu_hide(manual_method_menu);
   manual_input_page_create_with_word_count(
       lv_screen_active(), return_from_words_input_cb,
       success_from_manual_input_cb, false, word_count);
@@ -136,8 +135,7 @@ static void words_12_input_cb(void) { start_words_input(12); }
 static void words_24_input_cb(void) { start_words_input(24); }
 
 static void word_numbers_input_cb(void) {
-  if (manual_method_menu)
-    ui_menu_hide(manual_method_menu);
+  ui_menu_hide(manual_method_menu);
   word_numbers_input_page_create(lv_screen_active(),
                                  return_from_word_numbers_cb,
                                  success_from_manual_input_cb);
@@ -237,15 +235,9 @@ void load_menu_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
   ui_menu_show(load_menu);
 }
 
-void load_menu_page_show(void) {
-  if (load_menu)
-    ui_menu_show(load_menu);
-}
+void load_menu_page_show(void) { ui_menu_show(load_menu); }
 
-void load_menu_page_hide(void) {
-  if (load_menu)
-    ui_menu_hide(load_menu);
-}
+void load_menu_page_hide(void) { ui_menu_hide(load_menu); }
 
 void load_menu_page_destroy(void) {
   session_cleanup_unregister(load_menu_page_destroy);

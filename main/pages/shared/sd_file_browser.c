@@ -266,15 +266,9 @@ void sd_file_browser_create(lv_obj_t *parent,
   lv_timer_set_repeat_count(init_timer, 1);
 }
 
-void sd_file_browser_show(void) {
-  if (browser_screen)
-    lv_obj_clear_flag(browser_screen, LV_OBJ_FLAG_HIDDEN);
-}
+void sd_file_browser_show(void) { ui_show(browser_screen); }
 
-void sd_file_browser_hide(void) {
-  if (browser_screen)
-    lv_obj_add_flag(browser_screen, LV_OBJ_FLAG_HIDDEN);
-}
+void sd_file_browser_hide(void) { ui_hide(browser_screen); }
 
 void sd_file_browser_destroy(void) {
   session_cleanup_unregister(sd_file_browser_destroy);

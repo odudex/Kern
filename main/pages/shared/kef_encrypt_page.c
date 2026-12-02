@@ -281,8 +281,7 @@ static void encrypt_poll_timer_cb(lv_timer_t *timer) {
   ui_text_input_show(&s.text_input);
   if (s.text_input.textarea)
     ui_secure_clear_textarea(s.text_input.textarea);
-  if (s.strength_label)
-    lv_obj_clear_flag(s.strength_label, LV_OBJ_FLAG_HIDDEN);
+  ui_show(s.strength_label);
   dialog_show_error_timeout(kef_error_str(s.encrypt_result), NULL, 0);
 }
 
@@ -308,8 +307,7 @@ static void password_ready_cb(lv_event_t *e) {
     ui_secure_clear_textarea(s.text_input.textarea);
     if (s.overlay_title)
       lv_label_set_text(s.overlay_title, "Confirm Key");
-    if (s.strength_label)
-      lv_obj_add_flag(s.strength_label, LV_OBJ_FLAG_HIDDEN);
+    ui_hide(s.strength_label);
     return;
   }
 
@@ -321,8 +319,7 @@ static void password_ready_cb(lv_event_t *e) {
     ui_secure_clear_textarea(s.text_input.textarea);
     if (s.overlay_title)
       lv_label_set_text(s.overlay_title, "Encryption Key");
-    if (s.strength_label)
-      lv_obj_clear_flag(s.strength_label, LV_OBJ_FLAG_HIDDEN);
+    ui_show(s.strength_label);
     dialog_show_error_timeout("Keys don't match", NULL, 0);
     return;
   }
@@ -437,17 +434,13 @@ void kef_encrypt_page_create(lv_obj_t *parent, void (*return_cb)(void),
 }
 
 void kef_encrypt_page_show(void) {
-  if (s.overlay_screen)
-    lv_obj_clear_flag(s.overlay_screen, LV_OBJ_FLAG_HIDDEN);
-  if (s.text_input.keyboard)
-    lv_obj_clear_flag(s.text_input.keyboard, LV_OBJ_FLAG_HIDDEN);
+  ui_show(s.overlay_screen);
+  ui_show(s.text_input.keyboard);
 }
 
 void kef_encrypt_page_hide(void) {
-  if (s.overlay_screen)
-    lv_obj_add_flag(s.overlay_screen, LV_OBJ_FLAG_HIDDEN);
-  if (s.text_input.keyboard)
-    lv_obj_add_flag(s.text_input.keyboard, LV_OBJ_FLAG_HIDDEN);
+  ui_hide(s.overlay_screen);
+  ui_hide(s.text_input.keyboard);
 }
 
 void kef_encrypt_page_destroy(void) {

@@ -550,17 +550,13 @@ void descriptor_manager_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
 }
 
 void descriptor_manager_page_show(void) {
-  if (s.manager_screen)
-    lv_obj_clear_flag(s.manager_screen, LV_OBJ_FLAG_HIDDEN);
-  if (s.main_menu)
-    ui_menu_show(s.main_menu);
+  ui_show(s.manager_screen);
+  ui_menu_show(s.main_menu);
 }
 
 void descriptor_manager_page_hide(void) {
-  if (s.manager_screen)
-    lv_obj_add_flag(s.manager_screen, LV_OBJ_FLAG_HIDDEN);
-  if (s.main_menu)
-    ui_menu_hide(s.main_menu);
+  ui_hide(s.manager_screen);
+  ui_menu_hide(s.main_menu);
 }
 
 void descriptor_manager_page_destroy(void) {
