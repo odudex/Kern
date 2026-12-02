@@ -5,12 +5,15 @@
 #include "../../core/key.h"
 #include "../../core/registry.h"
 #include "../../core/secp_hardening.h"
+#include "../../core/settings.h"
 #include "../../core/wallet.h"
 #include "../../ui/dialog.h"
 #include "../../ui/input_helpers.h"
 #include "../../ui/key_info.h"
+#include "../../ui/nav.h"
 #include "../../ui/settings_row.h"
 #include "../../ui/theme_widgets.h"
+#include "../../utils/secure_mem.h"
 #include "../../utils/session_cleanup.h"
 #include "../passphrase.h"
 #include "../shared/descriptor_loader.h"
@@ -19,9 +22,6 @@
 #include <lvgl.h>
 #include <stdio.h>
 #include <string.h>
-
-#include "../../core/settings.h"
-#include "../../utils/secure_mem.h"
 
 /* Help-modal text shown when the user taps the [?] button on a
  * setting row. Each is a string literal — settings_row_* stores the
@@ -41,18 +41,21 @@ static const char *EXPECTED_OWNED_HELP =
     "claim without cryptographic verification -- risky if your coordinator "
     "is compromised. Default off -- safer.";
 
-static lv_obj_t *wallet_settings_screen = NULL;
-static lv_obj_t *back_button = NULL;
-static lv_obj_t *network_dropdown = NULL;
-/* Toggle/button refs aren't held statically — settings_row_* hides
- * the widget construction. Only the network dropdown is referenced
- * later (by refresh_wallet_attributes) so it's the only ref kept
- * alive between calls. */
-static lv_obj_t *title_cont = NULL;
+static struct {
+  lv_obj_t *screen;
+  lv_obj_t *back_button;
+  lv_obj_t *network_dropdown;
+  /* Toggle/button refs aren't held statically — settings_row_* hides
+   * the widget construction. Only the network dropdown is referenced
+   * later (by refresh_wallet_attributes) so it's the only ref kept
+   * alive between calls. */
+  lv_obj_t *title_cont;
+  void (*return_callback)(void);
+  wallet_network_t selected_network;
+} s;
 
-static void (*return_callback)(void) = NULL;
-static wallet_network_t selected_network = WALLET_NETWORK_DEFAULT;
-
+/* Cross-lifecycle flag kept outside `s`: read (and cleared) by home.c after
+ * wallet_settings_page_destroy() via wallet_settings_were_applied(). */
 static bool g_settings_applied = false;
 
 bool wallet_settings_were_applied(void) {
@@ -63,21 +66,21 @@ bool wallet_settings_were_applied(void) {
 
 static void back_btn_cb(lv_event_t *e) {
   (void)e;
-  if (return_callback)
-    return_callback();
+  if (s.return_callback)
+    s.return_callback();
 }
 
 /* Rebuild the wallet on the live key for the selected network. With the
  * Apply button gone, network and passphrase edits must take effect at
  * the moment they're made. */
 static bool reinit_wallet(void) {
-  if (!wallet_init(selected_network)) {
-    dialog_show_error_timeout("Failed to initialize wallet", return_callback,
+  if (!wallet_init(s.selected_network)) {
+    dialog_show_error_timeout("Failed to initialize wallet", s.return_callback,
                               0);
     return false;
   }
   secp_blind_refresh();
-  registry_init(selected_network == WALLET_NETWORK_TESTNET);
+  registry_init(s.selected_network == WALLET_NETWORK_TESTNET);
   g_settings_applied = true;
   descriptor_loader_show_rejected_notice();
   return true;
@@ -89,15 +92,15 @@ static bool reinit_wallet(void) {
 static bool apply_passphrase(const char *passphrase) {
   char *mnemonic = NULL;
   if (!key_get_mnemonic(&mnemonic)) {
-    dialog_show_error_timeout("Failed to get mnemonic", return_callback, 0);
+    dialog_show_error_timeout("Failed to get mnemonic", s.return_callback, 0);
     return false;
   }
-  bool is_testnet = (selected_network == WALLET_NETWORK_TESTNET);
+  bool is_testnet = (s.selected_network == WALLET_NETWORK_TESTNET);
   wallet_unload();
   bool loaded = key_load_from_mnemonic(mnemonic, passphrase, is_testnet);
   SECURE_FREE_STRING(mnemonic);
   if (!loaded) {
-    dialog_show_error_timeout("Failed to reload key", return_callback, 0);
+    dialog_show_error_timeout("Failed to reload key", s.return_callback, 0);
     return false;
   }
   return reinit_wallet();
@@ -105,7 +108,7 @@ static bool apply_passphrase(const char *passphrase) {
 
 static bool apply_network(void) {
   wallet_cleanup();
-  return key_set_network(selected_network == WALLET_NETWORK_TESTNET) &&
+  return key_set_network(s.selected_network == WALLET_NETWORK_TESTNET) &&
          reinit_wallet();
 }
 
@@ -113,8 +116,8 @@ static void network_dropdown_cb(lv_event_t *e) {
   uint16_t sel = lv_dropdown_get_selected(lv_event_get_target(e));
   wallet_network_t new_network =
       (sel == 0) ? WALLET_NETWORK_MAINNET : WALLET_NETWORK_TESTNET;
-  if (new_network != selected_network) {
-    selected_network = new_network;
+  if (new_network != s.selected_network) {
+    s.selected_network = new_network;
     if (apply_network())
       settings_set_network(new_network);
   }
@@ -137,16 +140,11 @@ static void partial_signing_cb(lv_event_t *e) {
 }
 
 static void refresh_fingerprint_display(void) {
-  if (!title_cont)
+  if (!s.title_cont)
     return;
 
-  lv_obj_clean(title_cont);
-  ui_fingerprint_create(title_cont, highlight_color());
-}
-
-static void passphrase_return_cb(void) {
-  passphrase_page_destroy();
-  wallet_settings_page_show();
+  lv_obj_clean(s.title_cont);
+  ui_fingerprint_create(s.title_cont, highlight_color());
 }
 
 static void passphrase_success_cb(const char *passphrase) {
@@ -159,44 +157,41 @@ static void passphrase_success_cb(const char *passphrase) {
     }
   }
 
-  passphrase_page_destroy();
-  wallet_settings_page_show();
-
+  ui_nav_pop();
   apply_passphrase(copy);
   SECURE_FREE_STRING(copy);
   refresh_fingerprint_display();
 }
 
-static void refresh_wallet_attributes(void) {
-  selected_network = wallet_get_network();
-
-  if (network_dropdown)
-    lv_dropdown_set_selected(
-        network_dropdown, (selected_network == WALLET_NETWORK_MAINNET) ? 0 : 1);
+static void passphrase_nav_create(lv_obj_t *parent, void (*return_cb)(void),
+                                  void *arg) {
+  (void)arg;
+  passphrase_page_create(parent, return_cb, passphrase_success_cb);
 }
+static const ui_page_ops_t passphrase_ops = {
+    .create = passphrase_nav_create,
+    .destroy = passphrase_page_destroy,
+};
 
-static void descriptor_return_cb(void) {
-  descriptor_manager_page_destroy();
-  wallet_settings_page_show();
-  // Descriptor loading can overwrite wallet attributes, in which case pending
-  // page edits are no longer meaningful and we must resync from the wallet.
-  if (descriptor_manager_was_changed()) {
-    refresh_wallet_attributes();
-  }
+UI_NAV_SIMPLE_OPS(descriptor_manager_ops, descriptor_manager_page);
+
+static void refresh_wallet_attributes(void) {
+  s.selected_network = wallet_get_network();
+
+  if (s.network_dropdown)
+    lv_dropdown_set_selected(
+        s.network_dropdown,
+        (s.selected_network == WALLET_NETWORK_MAINNET) ? 0 : 1);
 }
 
 static void descriptor_btn_cb(lv_event_t *e) {
   (void)e;
-  wallet_settings_page_hide();
-  descriptor_manager_page_create(lv_screen_active(), descriptor_return_cb);
-  descriptor_manager_page_show();
+  ui_nav_push(&descriptor_manager_ops, NULL);
 }
 
 static void passphrase_btn_cb(lv_event_t *e) {
   (void)e;
-  wallet_settings_page_hide();
-  passphrase_page_create(lv_screen_active(), passphrase_return_cb,
-                         passphrase_success_cb);
+  ui_nav_push(&passphrase_ops, NULL);
 }
 
 /* Share the column's leftover height across the items instead of
@@ -215,25 +210,26 @@ void wallet_settings_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
   if (!parent || !key_is_loaded() || !wallet_is_initialized())
     return;
 
-  return_callback = return_cb;
-  selected_network = wallet_get_network();
+  memset(&s, 0, sizeof(s));
+  s.return_callback = return_cb;
+  s.selected_network = wallet_get_network();
 
   // Main screen
-  wallet_settings_screen = lv_obj_create(parent);
-  lv_obj_set_size(wallet_settings_screen, LV_PCT(100), LV_PCT(100));
-  theme_apply_screen(wallet_settings_screen);
-  lv_obj_clear_flag(wallet_settings_screen, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_style_pad_all(wallet_settings_screen, theme_default_padding(), 0);
-  lv_obj_set_style_pad_top(wallet_settings_screen, theme_small_padding(), 0);
-  lv_obj_set_style_pad_bottom(wallet_settings_screen, theme_small_padding(), 0);
-  lv_obj_set_flex_flow(wallet_settings_screen, LV_FLEX_FLOW_COLUMN);
-  lv_obj_set_flex_align(wallet_settings_screen, LV_FLEX_ALIGN_START,
-                        LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_gap(wallet_settings_screen, theme_small_padding(), 0);
+  s.screen = lv_obj_create(parent);
+  lv_obj_set_size(s.screen, LV_PCT(100), LV_PCT(100));
+  theme_apply_screen(s.screen);
+  lv_obj_clear_flag(s.screen, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_style_pad_all(s.screen, theme_default_padding(), 0);
+  lv_obj_set_style_pad_top(s.screen, theme_small_padding(), 0);
+  lv_obj_set_style_pad_bottom(s.screen, theme_small_padding(), 0);
+  lv_obj_set_flex_flow(s.screen, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(s.screen, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                        LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_gap(s.screen, theme_small_padding(), 0);
 
   // Top nav bar: fingerprint centered in the corner-button band so it
   // aligns with the back button.
-  lv_obj_t *nav_bar = lv_obj_create(wallet_settings_screen);
+  lv_obj_t *nav_bar = lv_obj_create(s.screen);
   lv_obj_set_size(nav_bar, LV_PCT(100), theme_corner_button_height());
   theme_apply_transparent_container(nav_bar);
   lv_obj_set_flex_flow(nav_bar, LV_FLEX_FLOW_COLUMN);
@@ -242,12 +238,12 @@ void wallet_settings_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
   lv_obj_clear_flag(nav_bar, LV_OBJ_FLAG_SCROLLABLE);
 
   // Container for the fingerprint
-  title_cont = theme_create_flex_row(nav_bar);
-  lv_obj_set_style_pad_column(title_cont, 8, 0);
+  s.title_cont = theme_create_flex_row(nav_bar);
+  lv_obj_set_style_pad_column(s.title_cont, 8, 0);
   refresh_fingerprint_display();
 
   // Content below the nav bar — scrollable column of settings rows.
-  lv_obj_t *content = lv_obj_create(wallet_settings_screen);
+  lv_obj_t *content = lv_obj_create(s.screen);
   lv_obj_set_width(content, LV_PCT(100));
   lv_obj_set_flex_grow(content, 1);
   lv_obj_set_style_bg_opa(content, LV_OPA_TRANSP, 0);
@@ -263,12 +259,6 @@ void wallet_settings_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
                         LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_gap(content, theme_small_padding(), 0);
 
-  /* Uniform single-column layout: every row is `[Label] [Item] [?]`
-   * (toggle/dropdown rows) or `[Label] [>]` (action rows). The
-   * settings_row_* helpers handle the row container, label, item
-   * widget, and trailing button — the per-row hand-rolled flex
-   * containers that lived here previously are gone. */
-
   distribute_item(
       settings_row_action(content, "Passphrase", passphrase_btn_cb));
   distribute_item(
@@ -276,10 +266,10 @@ void wallet_settings_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
 
   lv_obj_t *net_row = settings_row_dropdown(
       content, "Network", "Mainnet\nTestnet",
-      (selected_network == WALLET_NETWORK_MAINNET) ? 0 : 1, network_dropdown_cb,
-      "Network", NETWORK_HELP);
+      (s.selected_network == WALLET_NETWORK_MAINNET) ? 0 : 1,
+      network_dropdown_cb, "Network", NETWORK_HELP);
   distribute_item(net_row);
-  network_dropdown = settings_row_get_widget(net_row);
+  s.network_dropdown = settings_row_get_widget(net_row);
 
   distribute_item(settings_row_toggle(
       content, "Permissive signing", settings_get_permissive_signing(),
@@ -294,46 +284,57 @@ void wallet_settings_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
       expected_owned_signing_cb, "Expected-owned signing",
       EXPECTED_OWNED_HELP));
 
-  /* Session Descriptors moved into the Descriptors sub-page
-   * (descriptor_manager_page). This page is one level shallower. */
-
   // Back button (on parent for absolute positioning)
-  back_button = ui_create_back_button(parent, back_btn_cb);
+  s.back_button = ui_create_back_button(parent, back_btn_cb);
 }
 
 void wallet_settings_page_show(void) {
-  if (wallet_settings_screen)
-    lv_obj_clear_flag(wallet_settings_screen, LV_OBJ_FLAG_HIDDEN);
-  // Back button is parented to the screen, not wallet_settings_screen, so its
-  // visibility has to be toggled alongside the page.
-  if (back_button)
-    lv_obj_clear_flag(back_button, LV_OBJ_FLAG_HIDDEN);
+  if (s.screen)
+    lv_obj_clear_flag(s.screen, LV_OBJ_FLAG_HIDDEN);
+  // Back button is parented to the screen, not s.screen, so its visibility has
+  // to be toggled alongside the page.
+  if (s.back_button)
+    lv_obj_clear_flag(s.back_button, LV_OBJ_FLAG_HIDDEN);
 }
 
 void wallet_settings_page_hide(void) {
-  if (wallet_settings_screen)
-    lv_obj_add_flag(wallet_settings_screen, LV_OBJ_FLAG_HIDDEN);
-  if (back_button)
-    lv_obj_add_flag(back_button, LV_OBJ_FLAG_HIDDEN);
+  if (s.screen)
+    lv_obj_add_flag(s.screen, LV_OBJ_FLAG_HIDDEN);
+  if (s.back_button)
+    lv_obj_add_flag(s.back_button, LV_OBJ_FLAG_HIDDEN);
 }
 
 void wallet_settings_page_destroy(void) {
   session_cleanup_unregister(wallet_settings_page_destroy);
 
-  if (wallet_settings_screen) {
-    lv_obj_del(wallet_settings_screen);
-    wallet_settings_screen = NULL;
-  }
+  if (s.screen)
+    lv_obj_del(s.screen);
+  // Back button lives on the parent screen, not s.screen, so deleting the
+  // screen above doesn't take it down — delete it explicitly.
+  if (s.back_button)
+    lv_obj_del(s.back_button);
 
-  // Back button lives on the parent screen, not wallet_settings_screen, so
-  // deleting the screen above doesn't take it down — delete it explicitly.
-  if (back_button) {
-    lv_obj_del(back_button);
-    back_button = NULL;
-  }
-
-  network_dropdown = NULL;
-  title_cont = NULL;
-  return_callback = NULL;
-  selected_network = WALLET_NETWORK_DEFAULT;
+  memset(&s, 0, sizeof(s));
+  s.selected_network = WALLET_NETWORK_DEFAULT;
 }
+
+static void wallet_settings_nav_create(lv_obj_t *parent,
+                                       void (*return_cb)(void), void *arg) {
+  (void)arg;
+  wallet_settings_page_create(parent, return_cb);
+}
+
+static void wallet_settings_on_resume(void) {
+  // Descriptor loading can overwrite wallet attributes, in which case pending
+  // page edits are no longer meaningful and we must resync from the wallet.
+  if (descriptor_manager_was_changed())
+    refresh_wallet_attributes();
+}
+
+const ui_page_ops_t wallet_settings_page_ops = {
+    .create = wallet_settings_nav_create,
+    .show = wallet_settings_page_show,
+    .hide = wallet_settings_page_hide,
+    .destroy = wallet_settings_page_destroy,
+    .on_resume = wallet_settings_on_resume,
+};

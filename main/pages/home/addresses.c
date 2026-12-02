@@ -11,6 +11,7 @@
 #include "../../ui/dialog.h"
 #include "../../ui/input_helpers.h"
 #include "../../ui/key_info.h"
+#include "../../ui/nav.h"
 #include "../../ui/qr_widget.h"
 #include "../../ui/text_fit.h"
 #include "../../ui/theme_widgets.h"
@@ -32,89 +33,80 @@
 #define NUM_ADDRESSES 8
 #define ADDRESS_INDEX_FIT_ALLOWANCE 6
 
-static lv_obj_t *addresses_screen = NULL;
-static lv_obj_t *prev_button = NULL;
-static lv_obj_t *next_button = NULL;
-static lv_obj_t *back_button = NULL;
-static lv_obj_t *settings_button = NULL;
-static lv_obj_t *scan_button = NULL;
-static lv_obj_t *address_list_container = NULL;
-static lv_obj_t *detail_container = NULL;
-static lv_obj_t *detail_back_button = NULL;
-static void (*return_callback)(void) = NULL;
+/* One-shot pre-create input for watch-only mode (set by
+ * addresses_page_set_descriptor_only() before addresses_page_create()). Kept
+ * outside `s` so create() can zero `s` before consuming it. */
+static struct {
+  bool enabled;
+  size_t index;
+} pending_descriptor_only;
 
-static wallet_source_picker_t *picker = NULL;
-static wallet_source_t current_source = {0, 0};
+static struct {
+  lv_obj_t *parent;
+  lv_obj_t *screen;
+  lv_obj_t *prev_button;
+  lv_obj_t *next_button;
+  lv_obj_t *back_button;
+  lv_obj_t *settings_button;
+  lv_obj_t *scan_button;
+  lv_obj_t *address_list_container;
+  lv_obj_t *detail_container;
+  lv_obj_t *detail_back_button;
+  void (*return_callback)(void);
 
-// Watch-only: open directly on one registered descriptor. descriptor_only_* is
-// a one-shot input consumed at create into active_descriptor_only, which holds
-// for the page's life: current_source.source is a direct registry slot (no +4
-// offset) and the picker/settings/scan chrome is omitted.
-static bool descriptor_only_mode = false;
-static size_t descriptor_only_index = 0;
-static bool active_descriptor_only = false;
+  wallet_source_picker_t *picker;
+  wallet_source_t current_source;
+  bool active_descriptor_only;
+  bool rebuild_on_resume;
+  bool show_change;
+  uint32_t address_offset;
 
-static bool show_change = false;
-static uint32_t address_offset = 0;
+  /* The branch copy of the registered descriptor the list last showed, kept
+   * while the page lives so paging costs one BIP32 step per key and address. */
+  struct wally_descriptor *branch_desc;
+  const struct wally_descriptor *branch_of;
+  uint32_t branch_multi_index;
 
-/* The branch copy of the registered descriptor the list last showed, kept
- * while the page lives so paging costs one BIP32 step per key and address. */
-static struct wally_descriptor *branch_desc = NULL;
-static const struct wally_descriptor *branch_of = NULL;
-static uint32_t branch_multi_index = 0;
-
-static char stored_addresses[NUM_ADDRESSES][128];
-static uint32_t stored_indices[NUM_ADDRESSES];
-static int stored_count = 0;
+  char stored_addresses[NUM_ADDRESSES][128];
+  uint32_t stored_indices[NUM_ADDRESSES];
+  int stored_count;
+} s;
 
 static void refresh_address_list(void);
 static void scan_button_cb(lv_event_t *e);
 static void return_from_scan_cb(void);
-
 static void show_address_detail(int index);
 
 static void back_button_cb(lv_event_t *e) {
   (void)e;
-  if (return_callback)
-    return_callback();
-}
-
-static void return_from_wallet_settings_cb(void) {
-  wallet_settings_page_destroy();
-  // Save callback before destroy clears it
-  void (*saved_callback)(void) = return_callback;
-  // Recreate page to refresh with updated key/wallet data
-  addresses_page_destroy();
-  addresses_page_create(lv_screen_active(), saved_callback);
-  addresses_page_show();
+  if (s.return_callback)
+    s.return_callback();
 }
 
 static void settings_button_cb(lv_event_t *e) {
   (void)e;
-  addresses_page_hide();
-  wallet_settings_page_create(lv_screen_active(),
-                              return_from_wallet_settings_cb);
-  wallet_settings_page_show();
+  s.rebuild_on_resume = true;
+  ui_nav_push(&wallet_settings_page_ops, NULL);
 }
 
 static void picker_changed_cb(const wallet_source_t *src, void *user_data) {
   (void)user_data;
-  current_source = *src;
-  address_offset = 0;
+  s.current_source = *src;
+  s.address_offset = 0;
   refresh_address_list();
 }
 
 static void prev_button_cb(lv_event_t *e) {
   (void)e;
-  if (address_offset >= NUM_ADDRESSES) {
-    address_offset -= NUM_ADDRESSES;
+  if (s.address_offset >= NUM_ADDRESSES) {
+    s.address_offset -= NUM_ADDRESSES;
     refresh_address_list();
   }
 }
 
 static void next_button_cb(lv_event_t *e) {
   (void)e;
-  address_offset += NUM_ADDRESSES;
+  s.address_offset += NUM_ADDRESSES;
   refresh_address_list();
 }
 
@@ -133,39 +125,39 @@ static lv_obj_t *create_address_label(lv_obj_t *parent, const char *text,
 // Detail view back button callback
 static void detail_back_cb(lv_event_t *e) {
   (void)e;
-  if (detail_container)
-    lv_obj_add_flag(detail_container, LV_OBJ_FLAG_HIDDEN);
-  if (detail_back_button) {
-    lv_obj_del(detail_back_button);
-    detail_back_button = NULL;
+  if (s.detail_container)
+    lv_obj_add_flag(s.detail_container, LV_OBJ_FLAG_HIDDEN);
+  if (s.detail_back_button) {
+    lv_obj_del(s.detail_back_button);
+    s.detail_back_button = NULL;
   }
-  if (addresses_screen)
-    lv_obj_clear_flag(addresses_screen, LV_OBJ_FLAG_HIDDEN);
-  if (back_button)
-    lv_obj_clear_flag(back_button, LV_OBJ_FLAG_HIDDEN);
-  if (settings_button)
-    lv_obj_clear_flag(settings_button, LV_OBJ_FLAG_HIDDEN);
+  if (s.screen)
+    lv_obj_clear_flag(s.screen, LV_OBJ_FLAG_HIDDEN);
+  if (s.back_button)
+    lv_obj_clear_flag(s.back_button, LV_OBJ_FLAG_HIDDEN);
+  if (s.settings_button)
+    lv_obj_clear_flag(s.settings_button, LV_OBJ_FLAG_HIDDEN);
 }
 
 static void show_address_detail(int index) {
-  if (index < 0 || index >= stored_count)
+  if (index < 0 || index >= s.stored_count)
     return;
 
-  const char *address = stored_addresses[index];
-  uint32_t addr_idx = stored_indices[index];
+  const char *address = s.stored_addresses[index];
+  uint32_t addr_idx = s.stored_indices[index];
 
   // Hide main screen and buttons
-  if (addresses_screen)
-    lv_obj_add_flag(addresses_screen, LV_OBJ_FLAG_HIDDEN);
-  if (back_button)
-    lv_obj_add_flag(back_button, LV_OBJ_FLAG_HIDDEN);
-  if (settings_button)
-    lv_obj_add_flag(settings_button, LV_OBJ_FLAG_HIDDEN);
+  if (s.screen)
+    lv_obj_add_flag(s.screen, LV_OBJ_FLAG_HIDDEN);
+  if (s.back_button)
+    lv_obj_add_flag(s.back_button, LV_OBJ_FLAG_HIDDEN);
+  if (s.settings_button)
+    lv_obj_add_flag(s.settings_button, LV_OBJ_FLAG_HIDDEN);
 
   // Recreate detail container each time
-  if (detail_container) {
-    lv_obj_del(detail_container);
-    detail_container = NULL;
+  if (s.detail_container) {
+    lv_obj_del(s.detail_container);
+    s.detail_container = NULL;
   }
 
   lv_obj_t *parent = lv_screen_active();
@@ -174,25 +166,25 @@ static void show_address_detail(int index) {
   int32_t scr_w = theme_screen_width();
   bool landscape = theme_is_landscape();
 
-  detail_container = lv_obj_create(parent);
-  lv_obj_set_size(detail_container, LV_PCT(100), LV_PCT(100));
-  theme_apply_screen(detail_container);
-  lv_obj_set_style_pad_all(detail_container, pad, 0);
-  lv_obj_set_flex_flow(detail_container, LV_FLEX_FLOW_COLUMN);
-  lv_obj_set_flex_align(detail_container, LV_FLEX_ALIGN_CENTER,
+  s.detail_container = lv_obj_create(parent);
+  lv_obj_set_size(s.detail_container, LV_PCT(100), LV_PCT(100));
+  theme_apply_screen(s.detail_container);
+  lv_obj_set_style_pad_all(s.detail_container, pad, 0);
+  lv_obj_set_flex_flow(s.detail_container, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(s.detail_container, LV_FLEX_ALIGN_CENTER,
                         LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_gap(detail_container, pad, 0);
+  lv_obj_set_style_pad_gap(s.detail_container, pad, 0);
 
   // Title
   char title[32];
-  snprintf(title, sizeof(title), "%s #%u", show_change ? "Change" : "Receive",
+  snprintf(title, sizeof(title), "%s #%u", s.show_change ? "Change" : "Receive",
            addr_idx);
-  lv_obj_t *title_label = theme_create_label(detail_container, title, false);
+  lv_obj_t *title_label = theme_create_label(s.detail_container, title, false);
   lv_obj_set_style_text_align(title_label, LV_TEXT_ALIGN_CENTER, 0);
 
   // QR + address layout: column on portrait/square, row (side-by-side) on
   // landscape so the address text fills the unused horizontal space.
-  lv_obj_t *content = lv_obj_create(detail_container);
+  lv_obj_t *content = lv_obj_create(s.detail_container);
   lv_obj_remove_style_all(content);
   lv_obj_set_size(content, LV_PCT(100), LV_SIZE_CONTENT);
   lv_obj_set_flex_flow(content,
@@ -219,7 +211,7 @@ static void show_address_detail(int index) {
     lv_obj_set_width(addr_label, LV_PCT(95));
 
   // Back button
-  detail_back_button = ui_create_back_button(parent, detail_back_cb);
+  s.detail_back_button = ui_create_back_button(parent, detail_back_cb);
 }
 
 // Address button click handler
@@ -229,60 +221,61 @@ static void address_button_cb(lv_event_t *e) {
 }
 
 static void branch_cache_clear(void) {
-  wally_descriptor_free(branch_desc);
-  branch_desc = NULL;
-  branch_of = NULL;
+  wally_descriptor_free(s.branch_desc);
+  s.branch_desc = NULL;
+  s.branch_of = NULL;
 }
 
 static void refresh_address_list(void) {
-  if (!address_list_container)
+  if (!s.address_list_container)
     return;
 
-  lv_obj_clean(address_list_container);
-  stored_count = 0;
+  lv_obj_clean(s.address_list_container);
+  s.stored_count = 0;
 
-  if (address_offset == 0)
-    lv_obj_add_state(prev_button, LV_STATE_DISABLED);
+  if (s.address_offset == 0)
+    lv_obj_add_state(s.prev_button, LV_STATE_DISABLED);
   else
-    lv_obj_clear_state(prev_button, LV_STATE_DISABLED);
+    lv_obj_clear_state(s.prev_button, LV_STATE_DISABLED);
 
   bool is_testnet = (wallet_get_network() == WALLET_NETWORK_TESTNET);
-  uint32_t chain = show_change ? 1 : 0;
+  uint32_t chain = s.show_change ? 1 : 0;
 
   const registry_entry_t *reg_entry = NULL;
-  if (active_descriptor_only) {
-    reg_entry = registry_get((size_t)current_source.source);
+  if (s.active_descriptor_only) {
+    reg_entry = registry_get((size_t)s.current_source.source);
     if (!reg_entry)
       return;
-  } else if (current_source.source >= 4) {
-    reg_entry = registry_get((size_t)(current_source.source - 4));
+  } else if (s.current_source.source >= 4) {
+    reg_entry = registry_get((size_t)(s.current_source.source - 4));
     if (!reg_entry)
       return;
   }
 
   uint32_t mp = (reg_entry && reg_entry->num_paths > 1) ? chain : 0;
-  if (reg_entry && (branch_of != reg_entry->desc || branch_multi_index != mp)) {
+  if (reg_entry &&
+      (s.branch_of != reg_entry->desc || s.branch_multi_index != mp)) {
     branch_cache_clear();
-    branch_desc = descriptor_branch_alloc(reg_entry->desc, mp);
-    branch_of = reg_entry->desc;
-    branch_multi_index = mp;
+    s.branch_desc = descriptor_branch_alloc(reg_entry->desc, mp);
+    s.branch_of = reg_entry->desc;
+    s.branch_multi_index = mp;
   }
 
   ss_chain_t ss_chain = {0};
   if (!reg_entry &&
-      !ss_chain_open(wallet_source_picker_script_type(current_source.source),
-                     current_source.account, chain, is_testnet, &ss_chain))
+      !ss_chain_open(wallet_source_picker_script_type(s.current_source.source),
+                     s.current_source.account, chain, is_testnet, &ss_chain))
     return;
 
   for (uint32_t i = 0; i < NUM_ADDRESSES; i++) {
-    uint32_t idx = address_offset + i;
+    uint32_t idx = s.address_offset + i;
     char addr_buf[SS_ADDRESS_MAX_LEN];
     char *dynamic_addr = NULL;
     bool success = false;
 
     if (reg_entry) {
-      int ret = branch_desc
-                    ? wally_descriptor_to_address(branch_desc, 0, 0, idx, 0,
+      int ret = s.branch_desc
+                    ? wally_descriptor_to_address(s.branch_desc, 0, 0, idx, 0,
                                                   &dynamic_addr)
                     : wally_descriptor_to_address(reg_entry->desc, 0, mp, idx,
                                                   0, &dynamic_addr);
@@ -295,11 +288,11 @@ static void refresh_address_list(void) {
       continue;
 
     /* Store address for detail view */
-    int si = stored_count;
-    snprintf(stored_addresses[si], sizeof(stored_addresses[si]), "%s",
+    int si = s.stored_count;
+    snprintf(s.stored_addresses[si], sizeof(s.stored_addresses[si]), "%s",
              dynamic_addr ? dynamic_addr : addr_buf);
-    stored_indices[si] = idx;
-    stored_count++;
+    s.stored_indices[si] = idx;
+    s.stored_count++;
 
     if (dynamic_addr) {
       wally_free_string(dynamic_addr);
@@ -311,7 +304,7 @@ static void refresh_address_list(void) {
     const lv_font_t *font = theme_font_small();
     char max_index_text[16];
     snprintf(max_index_text, sizeof(max_index_text),
-             "%u:", address_offset + NUM_ADDRESSES - 1);
+             "%u:", s.address_offset + NUM_ADDRESSES - 1);
     int32_t index_w =
         ui_text_width_px(max_index_text, font) + ADDRESS_INDEX_FIT_ALLOWANCE;
     int32_t usable_w = theme_screen_width() - 2 * theme_default_padding() - 30;
@@ -323,10 +316,10 @@ static void refresh_address_list(void) {
     snprintf(index_text, sizeof(index_text), "%u:", idx);
 
     ui_text_fit_t address_display =
-        ui_text_fit_middle(stored_addresses[si], font, address_w);
+        ui_text_fit_middle(s.stored_addresses[si], font, address_w);
 
     /* Create clickable button */
-    lv_obj_t *btn = lv_btn_create(address_list_container);
+    lv_obj_t *btn = lv_btn_create(s.address_list_container);
     lv_obj_set_size(btn, LV_PCT(100), LV_SIZE_CONTENT);
     theme_apply_touch_button(btn, false);
     lv_obj_set_flex_grow(btn, 1);
@@ -384,7 +377,7 @@ static void return_from_scan_cb(void) {
   }
 
   address_checker_check(content, scan_found_cb, scan_not_found_cb,
-                        &current_source);
+                        &s.current_source);
   free(content);
 }
 
@@ -400,152 +393,163 @@ void addresses_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
   if (!parent || (!wallet_is_initialized() && !wallet_is_watch_only()))
     return;
 
-  return_callback = return_cb;
-  show_change = false;
-  address_offset = 0;
-  current_source = (wallet_source_t){0, 0};
+  memset(&s, 0, sizeof(s));
+  s.parent = parent;
+  s.return_callback = return_cb;
   // Consume the one-shot input into the page-lifetime flag so prev/next/picker
   // refreshes still resolve the registry slot correctly.
-  active_descriptor_only = descriptor_only_mode;
-  if (active_descriptor_only)
-    current_source.source = (uint16_t)descriptor_only_index;
-  descriptor_only_mode = false;
-  descriptor_only_index = 0;
+  s.active_descriptor_only = pending_descriptor_only.enabled;
+  if (s.active_descriptor_only)
+    s.current_source.source = (uint16_t)pending_descriptor_only.index;
+  pending_descriptor_only.enabled = false;
+  pending_descriptor_only.index = 0;
 
   // Main screen
-  addresses_screen = lv_obj_create(parent);
-  lv_obj_set_size(addresses_screen, LV_PCT(100), LV_PCT(100));
-  theme_apply_screen(addresses_screen);
-  lv_obj_set_style_pad_all(addresses_screen, theme_default_padding(), 0);
-  lv_obj_set_style_pad_top(addresses_screen, theme_small_padding(), 0);
-  lv_obj_set_flex_flow(addresses_screen, LV_FLEX_FLOW_COLUMN);
-  lv_obj_set_flex_align(addresses_screen, LV_FLEX_ALIGN_START,
-                        LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_gap(addresses_screen, theme_small_padding(), 0);
+  s.screen = lv_obj_create(parent);
+  lv_obj_set_size(s.screen, LV_PCT(100), LV_PCT(100));
+  theme_apply_screen(s.screen);
+  lv_obj_set_style_pad_all(s.screen, theme_default_padding(), 0);
+  lv_obj_set_style_pad_top(s.screen, theme_small_padding(), 0);
+  lv_obj_set_flex_flow(s.screen, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(s.screen, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                        LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_gap(s.screen, theme_small_padding(), 0);
 
   // Key info bar at top, aligned with the corner buttons. With no loaded key
   // (watch-only) it self-omits; reserve the same corner-button band with a
   // spacer so the picker stays clear of the absolutely-placed back button.
-  if (!ui_key_info_bar_create(addresses_screen)) {
-    lv_obj_t *spacer = lv_obj_create(addresses_screen);
+  if (!ui_key_info_bar_create(s.screen)) {
+    lv_obj_t *spacer = lv_obj_create(s.screen);
     lv_obj_set_size(spacer, LV_PCT(100), theme_corner_button_height());
     theme_apply_transparent_container(spacer);
   }
 
   // Top row: shared source picker (script type / registered descriptor +
   // account).
-  lv_obj_t *top_row = lv_obj_create(addresses_screen);
+  lv_obj_t *top_row = lv_obj_create(s.screen);
   lv_obj_set_size(top_row, LV_PCT(100), LV_SIZE_CONTENT);
   theme_apply_transparent_container(top_row);
   lv_obj_set_flex_flow(top_row, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(top_row, LV_FLEX_ALIGN_SPACE_BETWEEN,
                         LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  picker = wallet_source_picker_create(
+  s.picker = wallet_source_picker_create(
       top_row,
-      active_descriptor_only ? WALLET_PICKER_DESCRIPTORS_ONLY
-                             : WALLET_PICKER_SINGLESIG_WITH_DESCRIPTORS,
-      &current_source, picker_changed_cb, NULL);
+      s.active_descriptor_only ? WALLET_PICKER_DESCRIPTORS_ONLY
+                               : WALLET_PICKER_SINGLESIG_WITH_DESCRIPTORS,
+      &s.current_source, picker_changed_cb, NULL);
 
   // Bottom row: prev / next / scan — actions specific to the address list.
-  lv_obj_t *nav_row = lv_obj_create(addresses_screen);
+  lv_obj_t *nav_row = lv_obj_create(s.screen);
   lv_obj_set_size(nav_row, LV_PCT(100), LV_SIZE_CONTENT);
   theme_apply_transparent_container(nav_row);
   lv_obj_set_flex_flow(nav_row, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(nav_row, LV_FLEX_ALIGN_SPACE_BETWEEN,
                         LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
-  prev_button = create_nav_button(nav_row, "<", LV_PCT(30), prev_button_cb);
-  next_button = create_nav_button(nav_row, ">", LV_PCT(30), next_button_cb);
-  lv_obj_add_state(prev_button, LV_STATE_DISABLED);
+  s.prev_button = create_nav_button(nav_row, "<", LV_PCT(30), prev_button_cb);
+  s.next_button = create_nav_button(nav_row, ">", LV_PCT(30), next_button_cb);
+  lv_obj_add_state(s.prev_button, LV_STATE_DISABLED);
 
   // The address-checker scan isn't offered in watch-only mode.
-  if (!active_descriptor_only) {
-    scan_button = lv_btn_create(nav_row);
-    lv_obj_set_size(scan_button, LV_PCT(30), LV_SIZE_CONTENT);
-    theme_apply_touch_button(scan_button, false);
-    lv_obj_t *scan_label = lv_label_create(scan_button);
+  if (!s.active_descriptor_only) {
+    s.scan_button = lv_btn_create(nav_row);
+    lv_obj_set_size(s.scan_button, LV_PCT(30), LV_SIZE_CONTENT);
+    theme_apply_touch_button(s.scan_button, false);
+    lv_obj_t *scan_label = lv_label_create(s.scan_button);
     lv_label_set_text(scan_label, ICON_QRCODE_36);
     lv_obj_set_style_text_font(scan_label, theme_font_medium(), 0);
     lv_obj_center(scan_label);
-    lv_obj_add_event_cb(scan_button, scan_button_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_event_cb(s.scan_button, scan_button_cb, LV_EVENT_CLICKED, NULL);
   }
 
   // Address list container
-  address_list_container = lv_obj_create(addresses_screen);
-  lv_obj_set_size(address_list_container, LV_PCT(100), LV_PCT(100));
-  theme_apply_transparent_container(address_list_container);
-  lv_obj_set_flex_flow(address_list_container, LV_FLEX_FLOW_COLUMN);
-  lv_obj_set_flex_align(address_list_container, LV_FLEX_ALIGN_START,
+  s.address_list_container = lv_obj_create(s.screen);
+  lv_obj_set_size(s.address_list_container, LV_PCT(100), LV_PCT(100));
+  theme_apply_transparent_container(s.address_list_container);
+  lv_obj_set_flex_flow(s.address_list_container, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(s.address_list_container, LV_FLEX_ALIGN_START,
                         LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_flex_grow(address_list_container, 1);
-  lv_obj_set_style_pad_row(address_list_container, theme_small_padding() / 2,
+  lv_obj_set_flex_grow(s.address_list_container, 1);
+  lv_obj_set_style_pad_row(s.address_list_container, theme_small_padding() / 2,
                            0);
 
   refresh_address_list();
 
   // Back button (on parent for absolute positioning)
-  back_button = ui_create_back_button(parent, back_button_cb);
+  s.back_button = ui_create_back_button(parent, back_button_cb);
 
   // Settings button at top-right. Wallet settings require a loaded key, so it's
   // omitted in watch-only mode.
-  if (!active_descriptor_only)
-    settings_button = ui_create_settings_button(parent, settings_button_cb);
+  if (!s.active_descriptor_only)
+    s.settings_button = ui_create_settings_button(parent, settings_button_cb);
 }
 
 void addresses_page_set_descriptor_only(size_t registry_index) {
-  descriptor_only_mode = true;
-  descriptor_only_index = registry_index;
+  pending_descriptor_only.enabled = true;
+  pending_descriptor_only.index = registry_index;
 }
 
 void addresses_page_show(void) {
-  if (addresses_screen)
-    lv_obj_clear_flag(addresses_screen, LV_OBJ_FLAG_HIDDEN);
+  if (s.screen)
+    lv_obj_clear_flag(s.screen, LV_OBJ_FLAG_HIDDEN);
+  if (s.back_button)
+    lv_obj_clear_flag(s.back_button, LV_OBJ_FLAG_HIDDEN);
+  if (s.settings_button)
+    lv_obj_clear_flag(s.settings_button, LV_OBJ_FLAG_HIDDEN);
 }
 
 void addresses_page_hide(void) {
-  if (addresses_screen)
-    lv_obj_add_flag(addresses_screen, LV_OBJ_FLAG_HIDDEN);
+  if (s.screen)
+    lv_obj_add_flag(s.screen, LV_OBJ_FLAG_HIDDEN);
+  if (s.back_button)
+    lv_obj_add_flag(s.back_button, LV_OBJ_FLAG_HIDDEN);
+  if (s.settings_button)
+    lv_obj_add_flag(s.settings_button, LV_OBJ_FLAG_HIDDEN);
 }
 
 void addresses_page_destroy(void) {
   session_cleanup_unregister(addresses_page_destroy);
   // Picker first: tears down any open numpad overlay before its parent row
-  // (under addresses_screen) is deleted below.
-  wallet_source_picker_destroy(picker);
-  picker = NULL;
+  // (under s.screen) is deleted below.
+  wallet_source_picker_destroy(s.picker);
 
-  if (detail_back_button) {
-    lv_obj_del(detail_back_button);
-    detail_back_button = NULL;
-  }
-  if (detail_container) {
-    lv_obj_del(detail_container);
-    detail_container = NULL;
-  }
-  if (back_button) {
-    lv_obj_del(back_button);
-    back_button = NULL;
-  }
-  if (settings_button) {
-    lv_obj_del(settings_button);
-    settings_button = NULL;
-  }
-  if (addresses_screen) {
-    lv_obj_del(addresses_screen);
-    addresses_screen = NULL;
-  }
-  prev_button = NULL;
-  next_button = NULL;
-  scan_button = NULL;
-  address_list_container = NULL;
-  return_callback = NULL;
-  show_change = false;
-  address_offset = 0;
-  current_source = (wallet_source_t){0, 0};
-  descriptor_only_mode = false;
-  descriptor_only_index = 0;
-  active_descriptor_only = false;
-  stored_count = 0;
+  if (s.detail_back_button)
+    lv_obj_del(s.detail_back_button);
+  if (s.detail_container)
+    lv_obj_del(s.detail_container);
+  if (s.back_button)
+    lv_obj_del(s.back_button);
+  if (s.settings_button)
+    lv_obj_del(s.settings_button);
+  if (s.screen)
+    lv_obj_del(s.screen);
+
   branch_cache_clear();
   address_checker_destroy();
+  pending_descriptor_only.enabled = false;
+  pending_descriptor_only.index = 0;
+  memset(&s, 0, sizeof(s));
 }
+
+static void addresses_nav_create(lv_obj_t *parent, void (*return_cb)(void),
+                                 void *arg) {
+  (void)arg;
+  addresses_page_create(parent, return_cb);
+}
+
+static void addresses_on_resume(void) {
+  if (!s.rebuild_on_resume)
+    return;
+  lv_obj_t *parent = s.parent ? s.parent : lv_screen_active();
+  void (*ret)(void) = s.return_callback;
+  addresses_page_destroy();
+  addresses_page_create(parent, ret);
+}
+
+const ui_page_ops_t addresses_page_ops = {
+    .create = addresses_nav_create,
+    .show = addresses_page_show,
+    .hide = addresses_page_hide,
+    .destroy = addresses_page_destroy,
+    .on_resume = addresses_on_resume,
+};
