@@ -5,6 +5,7 @@
 #include "../../ui/dialog.h"
 #include "../../ui/input_helpers.h"
 #include "../../ui/key_info.h"
+#include "../../ui/nav.h"
 #include "../../ui/oneshot.h"
 #include "../../ui/path_keypad.h"
 #include "../../ui/qr_widget.h"
@@ -19,36 +20,40 @@
 #include <string.h>
 #include <wally_core.h>
 
-static lv_obj_t *public_key_screen = NULL;
-static lv_obj_t *back_button = NULL;
-static lv_obj_t *settings_button = NULL;
-static lv_obj_t *qr_parent = NULL;
-static lv_obj_t *details_parent = NULL;
-static lv_obj_t *picker_row = NULL;
-static lv_obj_t *policy_dropdown = NULL;
-static lv_obj_t *account_row = NULL;
-static lv_obj_t *account_label = NULL;
-static lv_obj_t *account_minus_btn = NULL;
-static lv_obj_t *account_plus_btn = NULL;
-static lv_obj_t *progress_dialog = NULL;
-static ui_oneshot_t save_timer;
-static wallet_source_picker_t *picker = NULL;
-static wallet_source_t current_source = {0, 0};
-
 typedef enum {
   POLICY_SINGLESIG,
   POLICY_MULTISIG,
   POLICY_MINISCRIPT,
 } policy_type_t;
-static policy_type_t policy = POLICY_SINGLESIG;
 
-// Miniscript custom derivation, edited via the picker row's path button.
-// Seeded to the BIP48-style default when miniscript is selected; not synced
-// back to the account button when switching away.
-static char miniscript_path[96];
-static lv_obj_t *path_btn = NULL;
-static ui_path_keypad_t *path_keypad = NULL;
-static void (*return_callback)(void) = NULL;
+static struct {
+  lv_obj_t *parent;
+  lv_obj_t *screen;
+  lv_obj_t *back_button;
+  lv_obj_t *settings_button;
+  lv_obj_t *qr_parent;
+  lv_obj_t *details_parent;
+  lv_obj_t *picker_row;
+  lv_obj_t *policy_dropdown;
+  lv_obj_t *account_row;
+  lv_obj_t *account_label;
+  lv_obj_t *account_minus_btn;
+  lv_obj_t *account_plus_btn;
+  lv_obj_t *progress_dialog;
+  ui_oneshot_t save_timer;
+  wallet_source_picker_t *picker;
+  wallet_source_t current_source;
+  policy_type_t policy;
+
+  // Miniscript custom derivation, edited via the picker row's path button.
+  // Seeded to the BIP48-style default when miniscript is selected; not synced
+  // back to the account button when switching away.
+  char miniscript_path[96];
+  lv_obj_t *path_btn;
+  ui_path_keypad_t *path_keypad;
+  void (*return_callback)(void);
+  bool rebuild_on_resume;
+} s;
 
 // Singlesig dropdown index -> BIP purpose number.
 static const uint32_t PURPOSE_FOR_SOURCE[4] = {
@@ -59,7 +64,7 @@ static const uint32_t PURPOSE_FOR_SOURCE[4] = {
 };
 
 static wallet_picker_mode_t current_picker_mode(void) {
-  switch (policy) {
+  switch (s.policy) {
   case POLICY_MULTISIG:
     return WALLET_PICKER_MULTISIG_BIP48;
   case POLICY_MINISCRIPT:
@@ -71,41 +76,31 @@ static wallet_picker_mode_t current_picker_mode(void) {
 
 static void back_button_cb(lv_event_t *e) {
   (void)e;
-  if (return_callback)
-    return_callback();
-}
-
-static void return_from_wallet_settings_cb(void) {
-  wallet_settings_page_destroy();
-  void (*saved_callback)(void) = return_callback;
-  public_key_page_destroy();
-  public_key_page_create(lv_screen_active(), saved_callback);
-  public_key_page_show();
+  if (s.return_callback)
+    s.return_callback();
 }
 
 static void settings_button_cb(lv_event_t *e) {
   (void)e;
-  public_key_page_hide();
-  wallet_settings_page_create(lv_screen_active(),
-                              return_from_wallet_settings_cb);
-  wallet_settings_page_show();
+  s.rebuild_on_resume = true;
+  ui_nav_push(&wallet_settings_page_ops, NULL);
 }
 
 static void format_derivation(char *path, size_t path_size, char *compact,
                               size_t compact_size) {
   uint32_t coin = (wallet_get_network() == WALLET_NETWORK_MAINNET) ? 0 : 1;
-  uint32_t account = current_source.account;
+  uint32_t account = s.current_source.account;
 
   // Miniscript paths are already h-notation with a fixed "m/" prefix.
-  if (policy == POLICY_MINISCRIPT) {
-    snprintf(path, path_size, "%s", miniscript_path);
-    snprintf(compact, compact_size, "%s", miniscript_path + 2);
+  if (s.policy == POLICY_MINISCRIPT) {
+    snprintf(path, path_size, "%s", s.miniscript_path);
+    snprintf(compact, compact_size, "%s", s.miniscript_path + 2);
     return;
   }
 
-  if (policy == POLICY_MULTISIG) {
+  if (s.policy == POLICY_MULTISIG) {
     wallet_bip48_script_t script =
-        wallet_source_picker_bip48_script(current_source.source);
+        wallet_source_picker_bip48_script(s.current_source.source);
     uint32_t subscript = (script == WALLET_BIP48_P2WSH) ? 2 : 1;
     snprintf(path, path_size, "m/48'/%u'/%u'/%u'", coin, account, subscript);
     snprintf(compact, compact_size, "48h/%uh/%uh/%uh", coin, account,
@@ -113,7 +108,7 @@ static void format_derivation(char *path, size_t path_size, char *compact,
     return;
   }
 
-  uint32_t purpose = PURPOSE_FOR_SOURCE[current_source.source];
+  uint32_t purpose = PURPOSE_FOR_SOURCE[s.current_source.source];
   snprintf(path, path_size, "m/%u'/%u'/%u'", purpose, coin, account);
   snprintf(compact, compact_size, "%uh/%uh/%uh", purpose, coin, account);
 }
@@ -122,9 +117,9 @@ static void format_derivation(char *path, size_t path_size, char *compact,
 // script type: subscript 2h for Native SegWit (wsh), 3h for Taproot (tr).
 static void seed_miniscript_path(uint32_t account) {
   uint32_t coin = (wallet_get_network() == WALLET_NETWORK_MAINNET) ? 0 : 1;
-  uint32_t subscript = (current_source.source == 1) ? 3 : 2;
-  snprintf(miniscript_path, sizeof(miniscript_path), "m/48h/%uh/%uh/%uh", coin,
-           account, subscript);
+  uint32_t subscript = (s.current_source.source == 1) ? 3 : 2;
+  snprintf(s.miniscript_path, sizeof(s.miniscript_path), "m/48h/%uh/%uh/%uh",
+           coin, account, subscript);
 }
 
 // Only offer account shortcuts for the selected network/script's standard
@@ -133,9 +128,9 @@ static bool miniscript_standard_account(uint32_t *account) {
   uint32_t nodes[4];
   size_t depth = 0;
   uint32_t coin = (wallet_get_network() == WALLET_NETWORK_MAINNET) ? 0 : 1;
-  uint32_t subscript = (current_source.source == 1) ? 3 : 2;
-  if (policy != POLICY_MINISCRIPT ||
-      !bip32_path_parse(miniscript_path, nodes, &depth, 4) || depth != 4 ||
+  uint32_t subscript = (s.current_source.source == 1) ? 3 : 2;
+  if (s.policy != POLICY_MINISCRIPT ||
+      !bip32_path_parse(s.miniscript_path, nodes, &depth, 4) || depth != 4 ||
       nodes[0] != (48u | BIP32_PATH_HARDENED) ||
       nodes[1] != (coin | BIP32_PATH_HARDENED) ||
       !bip32_path_is_hardened(nodes[2]) ||
@@ -146,23 +141,23 @@ static bool miniscript_standard_account(uint32_t *account) {
 }
 
 static void update_account_row(void) {
-  if (!account_row)
+  if (!s.account_row)
     return;
   uint32_t account;
   if (!miniscript_standard_account(&account)) {
-    lv_obj_add_flag(account_row, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(s.account_row, LV_OBJ_FLAG_HIDDEN);
     return;
   }
-  lv_obj_clear_flag(account_row, LV_OBJ_FLAG_HIDDEN);
-  lv_label_set_text_fmt(account_label, "Account: %u", account);
+  lv_obj_clear_flag(s.account_row, LV_OBJ_FLAG_HIDDEN);
+  lv_label_set_text_fmt(s.account_label, "Account: %u", account);
   if (account == 0)
-    lv_obj_add_state(account_minus_btn, LV_STATE_DISABLED);
+    lv_obj_add_state(s.account_minus_btn, LV_STATE_DISABLED);
   else
-    lv_obj_clear_state(account_minus_btn, LV_STATE_DISABLED);
+    lv_obj_clear_state(s.account_minus_btn, LV_STATE_DISABLED);
   if (account == BIP32_PATH_HARDENED - 1)
-    lv_obj_add_state(account_plus_btn, LV_STATE_DISABLED);
+    lv_obj_add_state(s.account_plus_btn, LV_STATE_DISABLED);
   else
-    lv_obj_clear_state(account_plus_btn, LV_STATE_DISABLED);
+    lv_obj_clear_state(s.account_plus_btn, LV_STATE_DISABLED);
 }
 
 static void show_xpub_cb(lv_event_t *e) {
@@ -182,10 +177,10 @@ static void show_xpub_cb(lv_event_t *e) {
 
 static void render_xpub(void) {
   update_account_row();
-  if (!qr_parent || !details_parent)
+  if (!s.qr_parent || !s.details_parent)
     return;
-  lv_obj_clean(qr_parent);
-  lv_obj_clean(details_parent);
+  lv_obj_clean(s.qr_parent);
+  lv_obj_clean(s.details_parent);
 
   char derivation_path[96];
   char derivation_compact[96];
@@ -198,8 +193,8 @@ static void render_xpub(void) {
 
   char *xpub_str = NULL;
   if (!key_get_xpub(derivation_path, &xpub_str)) {
-    lv_obj_t *error_value =
-        theme_create_label(details_parent, "Error: Failed to get XPUB", false);
+    lv_obj_t *error_value = theme_create_label(
+        s.details_parent, "Error: Failed to get XPUB", false);
     lv_obj_set_style_text_color(error_value, error_color(), 0);
     lv_obj_set_width(error_value, LV_PCT(100));
     return;
@@ -211,29 +206,31 @@ static void render_xpub(void) {
 
   // With a custom path the picker row only shows a "Path" button, so surface
   // the resulting origin alongside the QR for the user to check.
-  if (policy == POLICY_MINISCRIPT) {
+  if (s.policy == POLICY_MINISCRIPT) {
     char origin[128];
     snprintf(origin, sizeof(origin), "[%s/%s]", fingerprint_hex,
              derivation_compact);
-    lv_obj_t *origin_value = theme_create_label(details_parent, origin, false);
+    lv_obj_t *origin_value =
+        theme_create_label(s.details_parent, origin, false);
     lv_obj_set_style_text_color(origin_value, secondary_color(), 0);
     lv_obj_set_width(origin_value, LV_PCT(95));
     lv_label_set_long_mode(origin_value, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_align(origin_value, LV_TEXT_ALIGN_CENTER, 0);
   }
 
-  lv_obj_t *show_btn = theme_create_button(details_parent, "Show XPUB", false);
+  lv_obj_t *show_btn =
+      theme_create_button(s.details_parent, "Show XPUB", false);
   lv_obj_set_size(show_btn, theme_is_landscape() ? LV_PCT(90) : LV_PCT(60),
                   theme_min_touch_size());
   lv_obj_add_event_cb(show_btn, show_xpub_cb, LV_EVENT_CLICKED, NULL);
 
   // Reserve the path and button's actual height first; the QR can use all
   // remaining space without pushing either control off a small screen.
-  lv_obj_update_layout(public_key_screen);
-  int32_t square_size = LV_MIN(lv_obj_get_content_width(qr_parent),
-                               lv_obj_get_content_height(qr_parent));
-  lv_obj_t *qr_container =
-      theme_create_qr_container(qr_parent, square_size, theme_small_padding());
+  lv_obj_update_layout(s.screen);
+  int32_t square_size = LV_MIN(lv_obj_get_content_width(s.qr_parent),
+                               lv_obj_get_content_height(s.qr_parent));
+  lv_obj_t *qr_container = theme_create_qr_container(s.qr_parent, square_size,
+                                                     theme_small_padding());
   lv_obj_update_layout(qr_container);
   qr_create_optimal(qr_container, lv_obj_get_content_width(qr_container),
                     key_origin);
@@ -248,17 +245,17 @@ static void picker_changed_cb(const wallet_source_t *src, void *user_data) {
   // picker's account belongs to singlesig/multisig and is not updated here.
   if (!miniscript_standard_account(&account))
     account = src->account;
-  current_source = *src;
+  s.current_source = *src;
   // In miniscript mode the dropdown selects the script type (wsh/tr), which
   // re-seeds the default path; any custom Path edit is intentionally reset.
-  if (policy == POLICY_MINISCRIPT)
+  if (s.policy == POLICY_MINISCRIPT)
     seed_miniscript_path(account);
   render_xpub();
 }
 
 static void path_submit_cb(const char *path, void *user_data) {
   (void)user_data;
-  snprintf(miniscript_path, sizeof(miniscript_path), "%s", path);
+  snprintf(s.miniscript_path, sizeof(s.miniscript_path), "%s", path);
   render_xpub();
 }
 
@@ -266,7 +263,7 @@ static void account_step_cb(lv_event_t *e) {
   uint32_t account;
   if (!miniscript_standard_account(&account))
     return;
-  if (lv_event_get_target(e) == account_minus_btn) {
+  if (lv_event_get_target(e) == s.account_minus_btn) {
     if (account == 0)
       return;
     account--;
@@ -283,62 +280,63 @@ static void path_btn_cb(lv_event_t *e) {
   (void)e;
   ui_path_keypad_config_t config = {
       .title = "Derivation Path",
-      .initial_path = miniscript_path,
+      .initial_path = s.miniscript_path,
       .max_depth = 10,
       .invalid_message = "Invalid derivation path",
       .submit_cb = path_submit_cb,
       .cancel_cb = NULL,
       .user_data = NULL,
   };
-  ui_path_keypad_open(&path_keypad, &config);
+  ui_path_keypad_open(&s.path_keypad, &config);
 }
 
 // Replaces the picker's account button in miniscript mode; styled the same.
 // The path itself doesn't fit here — it shows beside the Show XPUB button.
 static void create_path_btn(void) {
-  path_btn = lv_btn_create(picker_row);
-  theme_apply_touch_button(path_btn, false);
-  lv_obj_update_layout(policy_dropdown);
-  lv_obj_set_size(path_btn, LV_PCT(25), lv_obj_get_height(policy_dropdown));
-  lv_obj_t *label = lv_label_create(path_btn);
+  s.path_btn = lv_btn_create(s.picker_row);
+  theme_apply_touch_button(s.path_btn, false);
+  lv_obj_update_layout(s.policy_dropdown);
+  lv_obj_set_size(s.path_btn, LV_PCT(25), lv_obj_get_height(s.policy_dropdown));
+  lv_obj_t *label = lv_label_create(s.path_btn);
   lv_obj_set_style_text_font(label, theme_font_small(), 0);
   lv_label_set_text(label, "Path");
   lv_obj_center(label);
-  lv_obj_add_event_cb(path_btn, path_btn_cb, LV_EVENT_CLICKED, NULL);
+  lv_obj_add_event_cb(s.path_btn, path_btn_cb, LV_EVENT_CLICKED, NULL);
 }
 
 static void create_picker(void) {
-  if (path_btn) {
-    lv_obj_del(path_btn);
-    path_btn = NULL;
+  if (s.path_btn) {
+    lv_obj_del(s.path_btn);
+    s.path_btn = NULL;
   }
-  picker =
-      wallet_source_picker_create(picker_row, current_picker_mode(),
-                                  &current_source, picker_changed_cb, NULL);
-  if (policy == POLICY_MINISCRIPT)
+  s.picker =
+      wallet_source_picker_create(s.picker_row, current_picker_mode(),
+                                  &s.current_source, picker_changed_cb, NULL);
+  if (s.policy == POLICY_MINISCRIPT)
     create_path_btn();
 }
 
 static void policy_dropdown_cb(lv_event_t *e) {
   (void)e;
-  policy_type_t now = (policy_type_t)lv_dropdown_get_selected(policy_dropdown);
-  if (now == policy)
+  policy_type_t now =
+      (policy_type_t)lv_dropdown_get_selected(s.policy_dropdown);
+  if (now == s.policy)
     return;
-  policy = now;
+  s.policy = now;
 
   // Reset the script index when picker option sets change, but keep account.
-  current_source = (wallet_source_t){0, current_source.account};
-  if (policy == POLICY_MINISCRIPT)
-    seed_miniscript_path(current_source.account);
-  wallet_source_picker_destroy(picker);
+  s.current_source = (wallet_source_t){0, s.current_source.account};
+  if (s.policy == POLICY_MINISCRIPT)
+    seed_miniscript_path(s.current_source.account);
+  wallet_source_picker_destroy(s.picker);
   create_picker();
   render_xpub();
 }
 
 static void dismiss_progress(void) {
-  if (progress_dialog) {
-    lv_obj_del(progress_dialog);
-    progress_dialog = NULL;
+  if (s.progress_dialog) {
+    lv_obj_del(s.progress_dialog);
+    s.progress_dialog = NULL;
   }
 }
 
@@ -397,17 +395,17 @@ static void save_sd_button_cb(lv_event_t *e) {
   (void)e;
   // Remounting probes the card and can take a while — show progress and defer
   // the work so LVGL gets to render it first.
-  progress_dialog =
+  s.progress_dialog =
       dialog_show_progress("Save", "Saving...", DIALOG_STYLE_OVERLAY);
-  ui_oneshot_start(&save_timer, deferred_save_xpub_cb, 50);
+  ui_oneshot_start(&s.save_timer, deferred_save_xpub_cb, 50);
 }
 
 // Match the picker's account button so the two settings rows align.
 static void create_save_sd_button(lv_obj_t *parent) {
   lv_obj_t *btn = lv_btn_create(parent);
   theme_apply_touch_button(btn, false);
-  lv_obj_update_layout(policy_dropdown);
-  lv_obj_set_size(btn, LV_PCT(25), lv_obj_get_height(policy_dropdown));
+  lv_obj_update_layout(s.policy_dropdown);
+  lv_obj_set_size(btn, LV_PCT(25), lv_obj_get_height(s.policy_dropdown));
   lv_obj_t *label = lv_label_create(btn);
   lv_label_set_text(label, LV_SYMBOL_SD_CARD);
   lv_obj_set_style_text_font(label, theme_font_small(), 0);
@@ -446,8 +444,8 @@ static lv_obj_t *create_account_step_button(lv_obj_t *parent,
                                             const char *text) {
   lv_obj_t *btn = lv_btn_create(parent);
   theme_apply_touch_button(btn, false);
-  lv_obj_update_layout(policy_dropdown);
-  lv_obj_set_size(btn, LV_PCT(25), lv_obj_get_height(policy_dropdown));
+  lv_obj_update_layout(s.policy_dropdown);
+  lv_obj_set_size(btn, LV_PCT(25), lv_obj_get_height(s.policy_dropdown));
   lv_obj_t *label = lv_label_create(btn);
   lv_obj_set_style_text_font(label, theme_font_small(), 0);
   lv_label_set_text(label, text);
@@ -457,16 +455,16 @@ static lv_obj_t *create_account_step_button(lv_obj_t *parent,
 }
 
 static void create_account_row(lv_obj_t *parent) {
-  account_row = create_flex_container(parent, LV_FLEX_FLOW_ROW,
-                                      LV_FLEX_ALIGN_SPACE_BETWEEN, 0);
-  lv_obj_set_size(account_row, LV_PCT(100), LV_SIZE_CONTENT);
-  account_minus_btn = create_account_step_button(account_row, "-");
-  account_label = theme_create_label(account_row, "", false);
-  lv_obj_set_width(account_label, LV_PCT(48));
-  lv_label_set_long_mode(account_label, LV_LABEL_LONG_WRAP);
-  lv_obj_set_style_text_font(account_label, theme_font_small(), 0);
-  lv_obj_set_style_text_align(account_label, LV_TEXT_ALIGN_CENTER, 0);
-  account_plus_btn = create_account_step_button(account_row, "+");
+  s.account_row = create_flex_container(parent, LV_FLEX_FLOW_ROW,
+                                        LV_FLEX_ALIGN_SPACE_BETWEEN, 0);
+  lv_obj_set_size(s.account_row, LV_PCT(100), LV_SIZE_CONTENT);
+  s.account_minus_btn = create_account_step_button(s.account_row, "-");
+  s.account_label = theme_create_label(s.account_row, "", false);
+  lv_obj_set_width(s.account_label, LV_PCT(48));
+  lv_label_set_long_mode(s.account_label, LV_LABEL_LONG_WRAP);
+  lv_obj_set_style_text_font(s.account_label, theme_font_small(), 0);
+  lv_obj_set_style_text_align(s.account_label, LV_TEXT_ALIGN_CENTER, 0);
+  s.account_plus_btn = create_account_step_button(s.account_row, "+");
   update_account_row();
 }
 
@@ -479,16 +477,16 @@ static void create_key_content(lv_obj_t *parent, bool landscape) {
   lv_obj_set_size(content, LV_PCT(100), 0);
   lv_obj_set_flex_grow(content, 1);
 
-  qr_parent = create_flex_container(content, LV_FLEX_FLOW_COLUMN,
-                                    LV_FLEX_ALIGN_CENTER, 0);
-  lv_obj_set_size(qr_parent, landscape ? 0 : LV_PCT(100),
+  s.qr_parent = create_flex_container(content, LV_FLEX_FLOW_COLUMN,
+                                      LV_FLEX_ALIGN_CENTER, 0);
+  lv_obj_set_size(s.qr_parent, landscape ? 0 : LV_PCT(100),
                   landscape ? LV_PCT(100) : 0);
-  lv_obj_set_flex_grow(qr_parent, 1);
+  lv_obj_set_flex_grow(s.qr_parent, 1);
 
-  details_parent =
+  s.details_parent =
       create_flex_container(content, LV_FLEX_FLOW_COLUMN, LV_FLEX_ALIGN_CENTER,
                             theme_small_padding());
-  lv_obj_set_size(details_parent, landscape ? LV_PCT(38) : LV_PCT(100),
+  lv_obj_set_size(s.details_parent, landscape ? LV_PCT(38) : LV_PCT(100),
                   LV_SIZE_CONTENT);
 }
 
@@ -510,15 +508,15 @@ static void create_controls(lv_obj_t *parent, bool landscape) {
 
   // Script names need more width than policy names when rows sit side by side.
   lv_obj_t *policy_row = create_control_row(controls, landscape, 2);
-  policy_dropdown =
+  s.policy_dropdown =
       theme_create_dropdown(policy_row, "Singlesig\nMultisig\nMiniscript");
-  lv_dropdown_set_selected(policy_dropdown, (uint16_t)policy);
-  lv_obj_set_width(policy_dropdown, LV_PCT(72));
-  lv_obj_add_event_cb(policy_dropdown, policy_dropdown_cb,
+  lv_dropdown_set_selected(s.policy_dropdown, (uint16_t)s.policy);
+  lv_obj_set_width(s.policy_dropdown, LV_PCT(72));
+  lv_obj_add_event_cb(s.policy_dropdown, policy_dropdown_cb,
                       LV_EVENT_VALUE_CHANGED, NULL);
 
   create_save_sd_button(policy_row);
-  picker_row = create_control_row(controls, landscape, 3);
+  s.picker_row = create_control_row(controls, landscape, 3);
   create_picker();
 }
 
@@ -534,58 +532,76 @@ void public_key_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
   if (!parent || !key_is_loaded() || !wallet_is_initialized())
     return;
 
-  return_callback = return_cb;
-  current_source = (wallet_source_t){0, 0};
-  policy = POLICY_SINGLESIG;
-  miniscript_path[0] = '\0';
+  memset(&s, 0, sizeof(s));
+  s.parent = parent;
+  s.return_callback = return_cb;
+  s.policy = POLICY_SINGLESIG;
 
   bool landscape = theme_is_landscape();
-  public_key_screen = create_public_key_screen(parent, landscape);
-  ui_key_info_bar_create(public_key_screen);
+  s.screen = create_public_key_screen(parent, landscape);
+  ui_key_info_bar_create(s.screen);
 
-  create_controls(public_key_screen, landscape);
-  create_account_row(public_key_screen);
-  create_key_content(public_key_screen, landscape);
+  create_controls(s.screen, landscape);
+  create_account_row(s.screen);
+  create_key_content(s.screen, landscape);
 
   render_xpub();
 
-  back_button = ui_create_back_button(parent, back_button_cb);
-  settings_button = ui_create_settings_button(parent, settings_button_cb);
+  s.back_button = ui_create_back_button(parent, back_button_cb);
+  s.settings_button = ui_create_settings_button(parent, settings_button_cb);
 }
 
 void public_key_page_show(void) {
-  if (public_key_screen)
-    lv_obj_clear_flag(public_key_screen, LV_OBJ_FLAG_HIDDEN);
+  if (s.screen)
+    lv_obj_clear_flag(s.screen, LV_OBJ_FLAG_HIDDEN);
+  if (s.back_button)
+    lv_obj_clear_flag(s.back_button, LV_OBJ_FLAG_HIDDEN);
+  if (s.settings_button)
+    lv_obj_clear_flag(s.settings_button, LV_OBJ_FLAG_HIDDEN);
 }
 
 void public_key_page_hide(void) {
-  if (public_key_screen)
-    lv_obj_add_flag(public_key_screen, LV_OBJ_FLAG_HIDDEN);
+  if (s.screen)
+    lv_obj_add_flag(s.screen, LV_OBJ_FLAG_HIDDEN);
+  if (s.back_button)
+    lv_obj_add_flag(s.back_button, LV_OBJ_FLAG_HIDDEN);
+  if (s.settings_button)
+    lv_obj_add_flag(s.settings_button, LV_OBJ_FLAG_HIDDEN);
 }
 
 void public_key_page_destroy(void) {
-  ui_oneshot_cancel(&save_timer);
+  ui_oneshot_cancel(&s.save_timer);
   session_cleanup_unregister(public_key_page_destroy);
   dismiss_progress();
-  ui_path_keypad_close(&path_keypad);
-  wallet_source_picker_destroy(picker);
-  picker = NULL;
-  path_btn = NULL; // deleted with the screen
+  ui_path_keypad_close(&s.path_keypad);
+  wallet_source_picker_destroy(s.picker);
 
-  delete_obj(&back_button);
-  delete_obj(&settings_button);
-  delete_obj(&public_key_screen);
+  delete_obj(&s.back_button);
+  delete_obj(&s.settings_button);
+  delete_obj(&s.screen);
 
-  qr_parent = NULL;
-  details_parent = NULL;
-  picker_row = NULL;
-  policy_dropdown = NULL;
-  account_row = NULL;
-  account_label = NULL;
-  account_minus_btn = NULL;
-  account_plus_btn = NULL;
-  return_callback = NULL;
-  current_source = (wallet_source_t){0, 0};
-  policy = POLICY_SINGLESIG;
-  miniscript_path[0] = '\0';
+  memset(&s, 0, sizeof(s));
 }
+
+static void public_key_nav_create(lv_obj_t *parent, void (*return_cb)(void),
+                                  void *arg) {
+  (void)arg;
+  public_key_page_create(parent, return_cb);
+}
+
+static void public_key_on_resume(void) {
+  if (!s.rebuild_on_resume)
+    return;
+  lv_obj_t *parent = s.parent ? s.parent : lv_screen_active();
+  void (*ret)(void) = s.return_callback;
+  public_key_page_destroy();
+  public_key_page_create(parent, ret);
+}
+
+const ui_page_ops_t public_key_page_ops = {
+    .create = public_key_nav_create,
+    .show = public_key_page_show,
+    .hide = public_key_page_hide,
+    .destroy = public_key_page_destroy,
+    .on_resume = public_key_on_resume,
+};

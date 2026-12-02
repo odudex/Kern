@@ -11,7 +11,6 @@
 #include "../../ui/power.h"
 #include "../../ui/theme_widgets.h"
 #include "../load/load.h"
-#include "../login/login.h"
 #include "../scan/scan.h"
 #include "../session_lock.h"
 #include "../settings/wallet_settings.h"
@@ -34,18 +33,15 @@ static struct {
 /* --- Child page adapters --- */
 
 UI_NAV_SIMPLE_OPS(backup_menu_ops, backup_menu_page);
-UI_NAV_SIMPLE_OPS(public_key_ops, public_key_page);
-UI_NAV_SIMPLE_OPS(addresses_ops, addresses_page);
 UI_NAV_SIMPLE_OPS(scan_ops, scan_page);
 UI_NAV_SIMPLE_OPS(load_ops, load_page);
 UI_NAV_SIMPLE_OPS(advanced_tools_ops, advanced_tools_page);
-UI_NAV_SIMPLE_OPS(wallet_settings_ops, wallet_settings_page);
 
 /* --- Menu actions --- */
 
 static void menu_backup_cb(void) { ui_nav_push(&backup_menu_ops, NULL); }
-static void menu_xpub_cb(void) { ui_nav_push(&public_key_ops, NULL); }
-static void menu_addresses_cb(void) { ui_nav_push(&addresses_ops, NULL); }
+static void menu_xpub_cb(void) { ui_nav_push(&public_key_page_ops, NULL); }
+static void menu_addresses_cb(void) { ui_nav_push(&addresses_page_ops, NULL); }
 static void menu_scan_cb(void) { ui_nav_push(&scan_ops, NULL); }
 static void menu_load_cb(void) { ui_nav_push(&load_ops, NULL); }
 static void menu_advanced_tools_cb(void) {
@@ -54,7 +50,7 @@ static void menu_advanced_tools_cb(void) {
 
 static void settings_button_cb(lv_event_t *e) {
   (void)e;
-  ui_nav_push(&wallet_settings_ops, NULL);
+  ui_nav_push(&wallet_settings_page_ops, NULL);
 }
 
 static void power_button_cb(lv_event_t *e) {
@@ -177,8 +173,8 @@ static const ui_page_ops_t home_page_ops = {
 void home_page_create(lv_obj_t *parent) {
   if (!parent || !key_is_loaded() || !wallet_is_initialized())
     return;
-  /* Reclaim login screen LVGL objects now that a wallet session is active. */
-  login_page_destroy();
+  /* Replaces login (and any stacked subflows) on ui_nav, reclaiming their
+   * widgets now that a wallet session is active. */
   ui_nav_replace_root_on(parent, &home_page_ops, NULL);
 }
 

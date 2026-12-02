@@ -1,6 +1,7 @@
 #ifndef ADDRESSES_H
 #define ADDRESSES_H
 
+#include "../../ui/nav.h"
 #include <lvgl.h>
 
 /**
@@ -33,5 +34,7 @@ void addresses_page_hide(void);
  * Destroy the addresses page and free resources
  */
 void addresses_page_destroy(void);
+
+extern const ui_page_ops_t addresses_page_ops;
 
 #endif // ADDRESSES_H

@@ -25,9 +25,4 @@ void login_page_show(void);
  */
 void login_page_hide(void);
 
-/**
- * @brief Destroy the login page and free resources
- */
-void login_page_destroy(void);
-
 #endif // LOGIN_H
