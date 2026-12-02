@@ -162,8 +162,8 @@ static void update_keyboard_state(void) {
   if (is_last_word) {
     valid_letters = bip39_filter_get_valid_letters_for_last_word(
         s.entered_words, s.total_words, s.current_prefix, s.prefix_len);
-    filter_words_by_prefix();
-    match_count = s.filtered_count;
+    match_count = bip39_filter_count_last_word_matches(
+        s.entered_words, s.total_words, s.current_prefix, s.prefix_len);
   } else {
     valid_letters =
         bip39_filter_get_valid_letters(s.current_prefix, s.prefix_len);
