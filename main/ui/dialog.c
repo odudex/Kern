@@ -65,18 +65,24 @@ static void message_close_cb(lv_event_t *e) {
   lv_obj_delete(lv_event_get_user_data(e));
 }
 
+/* Full-screen and invisible: takes the taps meant for the page underneath. */
+static lv_obj_t *create_input_blocker(lv_obj_t *parent) {
+  lv_obj_t *blocker = lv_obj_create(parent);
+  lv_obj_remove_style_all(blocker);
+  lv_obj_set_size(blocker, LV_PCT(100), LV_PCT(100));
+  lv_obj_add_flag(blocker, LV_OBJ_FLAG_CLICKABLE);
+  return blocker;
+}
+
 static lv_obj_t *create_dialog_container(dialog_style_t style,
                                          lv_obj_t **out_root) {
   lv_obj_t *parent = lv_screen_active();
   lv_obj_t *dialog;
 
   if (style == DIALOG_STYLE_OVERLAY) {
-    lv_obj_t *blocker = lv_obj_create(parent);
-    lv_obj_remove_style_all(blocker);
-    lv_obj_set_size(blocker, LV_PCT(100), LV_PCT(100));
+    lv_obj_t *blocker = create_input_blocker(parent);
     lv_obj_set_style_bg_color(blocker, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(blocker, LV_OPA_50, 0);
-    lv_obj_add_flag(blocker, LV_OBJ_FLAG_CLICKABLE);
     *out_root = blocker;
 
     dialog = lv_obj_create(blocker);
@@ -204,14 +210,17 @@ void dialog_show_error_timeout(const char *message,
   if (timeout_ms <= 0)
     timeout_ms = 2000;
 
-  lv_obj_t *modal = lv_obj_create(lv_screen_active());
-  dialog_context_t *ctx = dialog_context_create(modal);
+  /* The page underneath stays inert: its controls could otherwise fire the
+   * same return the timer is about to. */
+  lv_obj_t *root = create_input_blocker(lv_screen_active());
+  dialog_context_t *ctx = dialog_context_create(root);
   if (!ctx) {
-    lv_obj_delete(modal);
+    lv_obj_delete(root);
     return;
   }
   ctx->callback.error = callback;
 
+  lv_obj_t *modal = lv_obj_create(root);
   lv_obj_set_size(modal, LV_PCT(80), LV_PCT(80));
   lv_obj_center(modal);
   theme_apply_frame(modal);
@@ -238,7 +247,7 @@ void dialog_show_error_timeout(const char *message,
   if (ctx->timer)
     lv_timer_set_repeat_count(ctx->timer, 1);
   else
-    lv_obj_delete(modal);
+    lv_obj_delete(root);
 }
 
 static void add_confirm_button(lv_obj_t *dialog, const char *text,

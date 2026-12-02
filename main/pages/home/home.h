@@ -6,6 +6,5 @@
 void home_page_create(lv_obj_t *parent);
 void home_page_show(void);
 void home_page_hide(void);
-void home_page_destroy(void);
 
 #endif // HOME_H
