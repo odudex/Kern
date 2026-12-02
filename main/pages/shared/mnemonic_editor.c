@@ -173,10 +173,22 @@ static void update_checksum_ui(void) {
   update_fingerprint_display();
 }
 
+/* Only for a new mnemonic: in an existing one the wrong word may be another,
+ * so its real last word must stay reachable. */
+static bool editing_checksum_word(void) {
+  return s.is_new_mnemonic && s.editing_word_index == s.total_words - 1;
+}
+
 static void filter_words_by_prefix(void) {
-  s.filtered_count =
-      bip39_filter_by_prefix(s.current_prefix, s.prefix_len, s.filtered_words,
-                             BIP39_MAX_FILTERED_WORDS);
+  if (editing_checksum_word()) {
+    s.filtered_count = bip39_filter_last_word_by_prefix(
+        s.entered_words, s.total_words, s.current_prefix, s.prefix_len,
+        s.filtered_words, BIP39_MAX_FILTERED_WORDS);
+  } else {
+    s.filtered_count =
+        bip39_filter_by_prefix(s.current_prefix, s.prefix_len, s.filtered_words,
+                               BIP39_MAX_FILTERED_WORDS);
+  }
 }
 
 static void parse_mnemonic(const char *mnemonic) {
@@ -268,6 +280,7 @@ static void word_clicked_cb(lv_event_t *e) {
     return;
 
   s.editing_word_index = index;
+  bip39_filter_clear_last_word_cache();
   // Start the replacement input empty. Keep the existing word in the grid
   // until the user confirms a new one, but do not make them erase it first.
   secure_memzero(s.current_prefix, sizeof(s.current_prefix));
@@ -281,18 +294,29 @@ static void update_keyboard_state(void) {
   if (!s.keyboard)
     return;
 
-  char title[32];
-  snprintf(title, sizeof(title), "Word %d/%d", s.editing_word_index + 1,
-           s.total_words);
+  bool checksum_word = editing_checksum_word();
+  char title[48];
+  snprintf(title, sizeof(title), "Word %d/%d%s", s.editing_word_index + 1,
+           s.total_words, checksum_word ? " (checksum)" : "");
   ui_keyboard_set_title(s.keyboard, title);
   ui_keyboard_set_input_text(s.keyboard, s.current_prefix);
-  ui_keyboard_set_letters_enabled(
-      s.keyboard,
-      bip39_filter_get_valid_letters(s.current_prefix, s.prefix_len));
+
+  uint32_t valid_letters;
+  int match_count;
+  if (checksum_word) {
+    valid_letters = bip39_filter_get_valid_letters_for_last_word(
+        s.entered_words, s.total_words, s.current_prefix, s.prefix_len);
+    match_count = bip39_filter_count_last_word_matches(
+        s.entered_words, s.total_words, s.current_prefix, s.prefix_len);
+  } else {
+    valid_letters =
+        bip39_filter_get_valid_letters(s.current_prefix, s.prefix_len);
+    match_count = bip39_filter_count_matches(s.current_prefix, s.prefix_len);
+  }
+
+  ui_keyboard_set_letters_enabled(s.keyboard, valid_letters);
   ui_keyboard_set_key_enabled(s.keyboard, UI_KB_KEY_BACKSPACE,
                               s.prefix_len > 0);
-
-  int match_count = bip39_filter_count_matches(s.current_prefix, s.prefix_len);
   ui_keyboard_set_ok_enabled(s.keyboard,
                              s.prefix_len > 0 && match_count > 0 &&
                                  match_count <= BIP39_MAX_FILTERED_WORDS);
@@ -677,6 +701,7 @@ void mnemonic_editor_page_destroy(void) {
     lv_obj_del(s.screen);
 
   secure_memzero(&s, sizeof(s));
+  bip39_filter_clear_last_word_cache();
 }
 
 char *mnemonic_editor_get_mnemonic(void) {
