@@ -297,17 +297,19 @@ static void show_qr_export(void) {
 
 /* ---------- Load descriptor callbacks ---------- */
 
-static void descriptor_validation_cb(descriptor_validation_result_t result,
-                                     void *user_data) {
+static void
+descriptor_validation_cb(const descriptor_validation_outcome_t *outcome,
+                         void *user_data) {
   (void)user_data;
 
-  if (result == VALIDATION_SUCCESS) {
+  if (outcome->result == VALIDATION_SUCCESS) {
     descriptor_changed = true;
-    descriptor_loader_show_loaded_menu(refresh_menu_visibility);
+    descriptor_loader_show_loaded_menu(outcome->registry_id,
+                                       refresh_menu_visibility);
     return;
   }
 
-  descriptor_loader_show_error(result);
+  descriptor_loader_show_error(outcome);
 }
 
 static void return_from_scanner_cb(void) {

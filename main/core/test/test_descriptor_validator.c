@@ -99,6 +99,7 @@ static const char *TEST_MNEMONIC =
 
 static int done_calls;
 static descriptor_validation_result_t done_result;
+static char done_registry_id[REGISTRY_ID_MAX_LEN];
 static void *done_user_data;
 
 static int info_calls;
@@ -117,6 +118,7 @@ static bool warn_answer;
 static void capture_reset(void) {
   done_calls = 0;
   done_result = (descriptor_validation_result_t)-1;
+  done_registry_id[0] = '\0';
   done_user_data = NULL;
   info_calls = 0;
   memset(&info_seen, 0, sizeof(info_seen));
@@ -132,9 +134,12 @@ static void capture_reset(void) {
   warn_answer = true;
 }
 
-static void done_cb(descriptor_validation_result_t result, void *user_data) {
+static void done_cb(const descriptor_validation_outcome_t *outcome,
+                    void *user_data) {
   done_calls++;
-  done_result = result;
+  done_result = outcome->result;
+  snprintf(done_registry_id, sizeof(done_registry_id), "%s",
+           outcome->registry_id);
   done_user_data = user_data;
 }
 
@@ -1064,20 +1069,14 @@ static void test_dedup(void) {
   check("first load succeeds", run(wpkh84()) == VALIDATION_SUCCESS);
   char first_id[REGISTRY_ID_MAX_LEN];
   snprintf(first_id, sizeof(first_id), "%s", registry_get(0)->id);
-  char dup_id[REGISTRY_ID_MAX_LEN];
-  check("no duplicate id pending after a success",
-        !descriptor_validator_get_duplicate_id(dup_id, sizeof(dup_id)));
+  check("keyed success reports the registered session id",
+        strcmp(done_registry_id, first_id) == 0);
 
   check("second load of the same descriptor is a duplicate",
         run(wpkh84()) == VALIDATION_DUPLICATE);
   check("duplicate is silent", info_calls == 0);
-  check("duplicate id names the existing entry",
-        descriptor_validator_get_duplicate_id(dup_id, sizeof(dup_id)) &&
-            strcmp(dup_id, first_id) == 0);
-  check("duplicate id refuses a short buffer",
-        !descriptor_validator_get_duplicate_id(dup_id, 4));
-  check("duplicate id refuses NULL",
-        !descriptor_validator_get_duplicate_id(NULL, sizeof(dup_id)));
+  check("duplicate outcome names the existing entry",
+        strcmp(done_registry_id, first_id) == 0);
 
   const char *h_variant =
       descf("wpkh([" FP "/84h/0h/0h]%s/0/*)", xpub_at("m/84'/0'/0'"));
@@ -1107,8 +1106,8 @@ static void test_dedup(void) {
   check("different account is not a duplicate",
         run(other) == VALIDATION_SUCCESS && registry_count() == 2);
   check("distinct ids", strcmp(registry_get(0)->id, registry_get(1)->id) != 0);
-  check("duplicate id cleared by the next validation",
-        !descriptor_validator_get_duplicate_id(dup_id, sizeof(dup_id)));
+  check("new keyed success reports its own session id",
+        strcmp(done_registry_id, registry_get(1)->id) == 0);
 
   registry_clear();
   check("cleared session accepts the descriptor again",
@@ -1196,6 +1195,8 @@ static void test_watch_only(void) {
 
   check("watch-only loads a foreign descriptor",
         run_watch(foreign, WALLET_NETWORK_MAINNET) == VALIDATION_SUCCESS);
+  check("watch-only success leaves registry_id empty",
+        done_registry_id[0] == '\0');
   check("watch-only info dialog shown", info_calls == 1);
   check("watch-only info: foreign fingerprint reported",
         strcmp(info_seen.keys[0].fingerprint_hex, "DEADBEEF") == 0);

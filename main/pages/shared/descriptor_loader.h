@@ -10,7 +10,8 @@
  * Returns true if an error was shown, false for non-error results
  * (SUCCESS, USER_DECLINED).
  */
-bool descriptor_loader_show_error(descriptor_validation_result_t result);
+bool descriptor_loader_show_error(
+    const descriptor_validation_outcome_t *outcome);
 
 /**
  * After a key load, tell the user if registered descriptors failed
@@ -55,7 +56,8 @@ void descriptor_loader_process_string_watch_only(
  * only or to register it as a BIP138 backup on flash or SD card (which asks
  * for a name). done_cb runs once the user is through, whatever they chose.
  */
-void descriptor_loader_show_loaded_menu(void (*done_cb)(void));
+void descriptor_loader_show_loaded_menu(const char *session_id,
+                                        void (*done_cb)(void));
 
 /**
  * Show a source selection menu for loading descriptors.

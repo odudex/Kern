@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 #include "miniscript_policy.h"
+#include "registry.h"
 #include "wallet.h"
 
 /* Discard pending validation without invoking completion callbacks. */
@@ -23,8 +24,8 @@ typedef enum {
    * descriptor tpub, or vice versa). */
   VALIDATION_NETWORK_MISMATCH,
   /* Same descriptor (h-normalized BIP-380 checksum match) is already loaded in
-   * the current session. Use descriptor_validator_get_duplicate_id() to fetch
-   * the name of the existing entry. */
+   * the current session. The completion outcome's registry_id names the
+   * existing entry. */
   VALIDATION_DUPLICATE,
   /* Descriptor uses uppercase 'H' as the hardened-derivation marker. Only
    * '\'' and 'h' are accepted; coordinators emitting 'H' must be reconfigured.
@@ -60,8 +61,16 @@ typedef enum {
   VALIDATION_UNSUPPORTED_TOP_LEVEL,
 } descriptor_validation_result_t;
 
-typedef void (*validation_complete_cb)(descriptor_validation_result_t result,
-                                       void *user_data);
+typedef struct {
+  descriptor_validation_result_t result;
+  /* Set for VALIDATION_DUPLICATE (existing session entry id) and
+   * VALIDATION_SUCCESS on a keyed load (registered session id).
+   * Empty string otherwise (including watch-only loads). */
+  char registry_id[REGISTRY_ID_MAX_LEN];
+} descriptor_validation_outcome_t;
+
+typedef void (*validation_complete_cb)(
+    const descriptor_validation_outcome_t *outcome, void *user_data);
 
 /* UI-agnostic warning-confirmation callback: render `message` as a danger-style
  * confirmation (e.g. purpose/script binding mismatch) and call `proceed` with
@@ -167,19 +176,5 @@ KERN_WARN_UNUSED_RESULT descriptor_validation_result_t
 descriptor_validate_keyed_parsed(const char *descriptor_str,
                                  struct wally_descriptor **descriptor_out,
                                  int *key_index_out);
-
-/* When a VALIDATION_DUPLICATE result has just been delivered, copy the ID of
- * the existing registry entry into `out` and return true. Returns false if no
- * duplicate ID is pending (e.g. result was not DUPLICATE, or the buffer is
- * too small). The pending ID is reset on the next descriptor_validate_and_load
- * call. */
-KERN_WARN_UNUSED_RESULT bool
-descriptor_validator_get_duplicate_id(char *out, size_t out_len);
-
-/* After VALIDATION_SUCCESS from a keyed load, copy the session registry id the
- * descriptor was registered under into `out`. Returns false for watch-only
- * loads or when no load has succeeded since the last validate call. */
-KERN_WARN_UNUSED_RESULT bool descriptor_validator_get_loaded_id(char *out,
-                                                                size_t out_len);
 
 #endif // DESCRIPTOR_VALIDATOR_H
