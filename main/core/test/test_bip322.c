@@ -16,8 +16,8 @@
 #include "core/psbt.h"
 #include "core/script_templates.h"
 
-/* psbt.c pulls in the whole classification stack; the address helper is a
- * one-line wrapper, so stub it the same way here. */
+/* psbt_classify.c pulls in the whole classification stack; the address helper
+ * is a one-line wrapper, so stub it the same way here. */
 char *psbt_scriptpubkey_to_address(const unsigned char *script,
                                    size_t script_len, bool is_testnet) {
   return script_template_address_from_spk(script, script_len, is_testnet);
