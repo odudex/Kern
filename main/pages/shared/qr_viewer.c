@@ -6,6 +6,7 @@
 #include "../../ui/input_helpers.h"
 #include "../../ui/qr_widget.h"
 #include "../../ui/theme_widgets.h"
+#include "../../utils/secure_mem.h"
 #include "../../utils/session_cleanup.h"
 #include <inttypes.h>
 #include <lvgl.h>
@@ -27,46 +28,48 @@ typedef struct {
   bool sidebar;
 } export_view_t;
 
-static lv_obj_t *qr_viewer_screen;
-static export_view_t *view;
-static lv_obj_t *settings_overlay;
-static lv_obj_t *density_slider;
-static lv_obj_t *settings_button;
-static lv_obj_t *done_button;
-static lv_timer_t *controls_timer;
-static lv_timer_t *message_timer;
-static lv_timer_t *animation_timer;
-static void (*return_callback)(void);
-static char *qr_content_copy;
-static int qr_source_format;
-static bool paused;
-static uint16_t qr_density = QR_DENSITY_DEFAULT;
-static uint8_t qr_shade = QR_SHADE_DEFAULT;
-static uint8_t qr_fps = QR_FPS_DEFAULT;
+static struct {
+  lv_obj_t *screen;
+  export_view_t *view;
+  lv_obj_t *settings_overlay;
+  lv_obj_t *density_slider;
+  lv_obj_t *settings_button;
+  lv_obj_t *done_button;
+  lv_timer_t *controls_timer;
+  lv_timer_t *message_timer;
+  lv_timer_t *animation_timer;
+  void (*return_callback)(void);
+  char *qr_content_copy;
+  int qr_source_format;
+  bool paused;
+  uint16_t qr_density;
+  uint8_t qr_shade;
+  uint8_t qr_fps;
+} s;
 
 static void show_controls(void);
 
 static lv_color_t current_light_color(void) {
-  uint8_t v = (uint8_t)(255 * qr_shade / 100);
+  uint8_t v = (uint8_t)(255 * s.qr_shade / 100);
   return lv_color_make(v, v, v);
 }
 
 static void apply_qr_shade(void) {
-  if (qr_viewer_screen)
-    lv_obj_set_style_bg_color(qr_viewer_screen, current_light_color(), 0);
-  if (view)
-    qr_set_light_color(view->qr, current_light_color());
+  if (s.screen)
+    lv_obj_set_style_bg_color(s.screen, current_light_color(), 0);
+  if (s.view)
+    qr_set_light_color(s.view->qr, current_light_color());
 }
 
 static void hide_controls(void) {
-  if (controls_timer) {
-    lv_timer_del(controls_timer);
-    controls_timer = NULL;
+  if (s.controls_timer) {
+    lv_timer_del(s.controls_timer);
+    s.controls_timer = NULL;
   }
-  if (settings_button)
-    lv_obj_add_flag(settings_button, LV_OBJ_FLAG_HIDDEN);
-  if (done_button)
-    lv_obj_add_flag(done_button, LV_OBJ_FLAG_HIDDEN);
+  if (s.settings_button)
+    lv_obj_add_flag(s.settings_button, LV_OBJ_FLAG_HIDDEN);
+  if (s.done_button)
+    lv_obj_add_flag(s.done_button, LV_OBJ_FLAG_HIDDEN);
 }
 
 static void controls_timer_cb(lv_timer_t *timer) {
@@ -75,42 +78,42 @@ static void controls_timer_cb(lv_timer_t *timer) {
 }
 
 static void position_done_button(void) {
-  if (!view || !done_button)
+  if (!s.view || !s.done_button)
     return;
   int x = 0, y = 0;
-  if (view->status) {
-    if (view->sidebar)
-      x = -(lv_obj_get_width(view->status) + theme_small_padding()) / 2;
+  if (s.view->status) {
+    if (s.view->sidebar)
+      x = -(lv_obj_get_width(s.view->status) + theme_small_padding()) / 2;
     else
-      y = -(lv_obj_get_height(view->status) + theme_small_padding());
+      y = -(lv_obj_get_height(s.view->status) + theme_small_padding());
   }
-  lv_obj_align(done_button, LV_ALIGN_BOTTOM_MID, x, y);
+  lv_obj_align(s.done_button, LV_ALIGN_BOTTOM_MID, x, y);
 }
 
 static void show_controls(void) {
-  if (settings_overlay)
+  if (s.settings_overlay)
     return;
-  if (settings_button) {
-    lv_obj_clear_flag(settings_button, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_move_foreground(settings_button);
+  if (s.settings_button) {
+    lv_obj_clear_flag(s.settings_button, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(s.settings_button);
   }
-  if (done_button) {
-    lv_obj_clear_flag(done_button, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_move_foreground(done_button);
+  if (s.done_button) {
+    lv_obj_clear_flag(s.done_button, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(s.done_button);
   }
   position_done_button();
-  if (controls_timer) {
-    lv_timer_del(controls_timer);
-    controls_timer = NULL;
+  if (s.controls_timer) {
+    lv_timer_del(s.controls_timer);
+    s.controls_timer = NULL;
   }
-  controls_timer = lv_timer_create(controls_timer_cb, CONTROLS_HIDE_MS, NULL);
-  if (controls_timer)
-    lv_timer_set_repeat_count(controls_timer, 1);
+  s.controls_timer = lv_timer_create(controls_timer_cb, CONTROLS_HIDE_MS, NULL);
+  if (s.controls_timer)
+    lv_timer_set_repeat_count(s.controls_timer, 1);
 }
 
 static void screen_clicked_cb(lv_event_t *e) {
   (void)e;
-  if (done_button && !lv_obj_has_flag(done_button, LV_OBJ_FLAG_HIDDEN))
+  if (s.done_button && !lv_obj_has_flag(s.done_button, LV_OBJ_FLAG_HIDDEN))
     hide_controls();
   else
     show_controls();
@@ -118,8 +121,8 @@ static void screen_clicked_cb(lv_event_t *e) {
 
 static void done_button_cb(lv_event_t *e) {
   (void)e;
-  if (return_callback)
-    return_callback();
+  if (s.return_callback)
+    s.return_callback();
 }
 
 static lv_area_t frame_cell(const export_view_t *v, uint32_t index) {
@@ -210,14 +213,14 @@ static export_view_t *prepare_view(uint16_t density) {
   export_view_t *v = calloc(1, sizeof(*v));
   if (!v)
     return NULL;
-  v->source = qr_export_create(qr_source_format, qr_content_copy, density);
+  v->source = qr_export_create(s.qr_source_format, s.qr_content_copy, density);
   if (!v->source)
     goto fail;
   const char *first = qr_export_frame(v->source, 0);
   if (!first)
     goto fail;
 
-  v->layer = lv_obj_create(qr_viewer_screen);
+  v->layer = lv_obj_create(s.screen);
   lv_obj_remove_style_all(v->layer);
   lv_obj_set_size(v->layer, LV_PCT(100), LV_PCT(100));
   lv_obj_remove_flag(v->layer, LV_OBJ_FLAG_SCROLLABLE);
@@ -283,21 +286,21 @@ fail:
 }
 
 static void set_paused(bool value) {
-  paused = value;
-  if (animation_timer) {
-    if (paused || settings_overlay || !view ||
-        qr_export_part_count(view->source) <= 1)
-      lv_timer_pause(animation_timer);
+  s.paused = value;
+  if (s.animation_timer) {
+    if (s.paused || s.settings_overlay || !s.view ||
+        qr_export_part_count(s.view->source) <= 1)
+      lv_timer_pause(s.animation_timer);
     else {
-      lv_timer_reset(animation_timer);
-      lv_timer_resume(animation_timer);
+      lv_timer_reset(s.animation_timer);
+      lv_timer_resume(s.animation_timer);
     }
   }
 }
 
 static bool display_frame(uint32_t index) {
-  const char *frame = qr_export_frame(view->source, index);
-  if (!frame || qr_update_optimal(view->qr, frame, NULL) != LV_RESULT_OK) {
+  const char *frame = qr_export_frame(s.view->source, index);
+  if (!frame || qr_update_optimal(s.view->qr, frame, NULL) != LV_RESULT_OK) {
     set_paused(true);
     show_controls();
     dialog_show_message(
@@ -305,22 +308,22 @@ static bool display_frame(uint32_t index) {
         "Could not display the next frame. Restart the export.");
     return false;
   }
-  uint32_t previous = view->index;
-  view->index = index;
-  qr_set_light_color(view->qr, current_light_color());
-  update_status(view, previous);
+  uint32_t previous = s.view->index;
+  s.view->index = index;
+  qr_set_light_color(s.view->qr, current_light_color());
+  update_status(s.view, previous);
   return true;
 }
 
 static void animation_timer_cb(lv_timer_t *timer) {
   (void)timer;
-  if (!view || paused || settings_overlay ||
-      qr_export_part_count(view->source) <= 1)
+  if (!s.view || s.paused || s.settings_overlay ||
+      qr_export_part_count(s.view->source) <= 1)
     return;
   lv_display_trigger_activity(NULL);
-  uint32_t next = view->index + 1;
-  if (!qr_export_is_fountain(view->source))
-    next %= qr_export_part_count(view->source);
+  uint32_t next = s.view->index + 1;
+  if (!qr_export_is_fountain(s.view->source))
+    next %= qr_export_part_count(s.view->source);
   display_frame(next);
 }
 
@@ -328,45 +331,45 @@ static bool rebuild_qr(uint16_t density) {
   export_view_t *replacement = prepare_view(density);
   if (!replacement)
     return false;
-  export_view_t *old = view;
-  view = replacement;
+  export_view_t *old = s.view;
+  s.view = replacement;
   free_view(old);
-  qr_density = density;
+  s.qr_density = density;
   set_paused(false);
   return true;
 }
 
 static void destroy_settings_overlay(void) {
-  if (!settings_overlay)
+  if (!s.settings_overlay)
     return;
-  uint16_t new_density = lv_slider_get_value(density_slider);
-  lv_obj_del(settings_overlay);
-  settings_overlay = NULL;
-  density_slider = NULL;
-  if (new_density != qr_density) {
+  uint16_t new_density = lv_slider_get_value(s.density_slider);
+  lv_obj_del(s.settings_overlay);
+  s.settings_overlay = NULL;
+  s.density_slider = NULL;
+  if (new_density != s.qr_density) {
     if (rebuild_qr(new_density)) {
-      settings_set_qr_density(qr_density);
+      settings_set_qr_density(s.qr_density);
       dialog_show_message("Density Changed", "Restart the scan on coordinator");
     } else
       dialog_show_message("Density unchanged",
                           "Could not create this QR sequence. Current export "
                           "kept. Try a higher density.");
   }
-  settings_set_qr_shade(qr_shade);
-  settings_set_qr_fps(qr_fps);
-  set_paused(paused);
+  settings_set_qr_shade(s.qr_shade);
+  settings_set_qr_fps(s.qr_fps);
+  set_paused(s.paused);
   show_controls();
 }
 
 static void shade_slider_cb(lv_event_t *e) {
-  qr_shade = lv_slider_get_value(lv_event_get_target(e));
+  s.qr_shade = lv_slider_get_value(lv_event_get_target(e));
   apply_qr_shade();
 }
 
 static void fps_slider_cb(lv_event_t *e) {
-  qr_fps = lv_slider_get_value(lv_event_get_target(e));
-  if (animation_timer)
-    lv_timer_set_period(animation_timer, 1000 / qr_fps);
+  s.qr_fps = lv_slider_get_value(lv_event_get_target(e));
+  if (s.animation_timer)
+    lv_timer_set_period(s.animation_timer, 1000 / s.qr_fps);
 }
 
 static void settings_close_cb(lv_event_t *e) {
@@ -395,23 +398,23 @@ static lv_obj_t *add_settings_slider(lv_obj_t *panel, const char *name,
 }
 
 static void create_settings_overlay(void) {
-  if (settings_overlay) {
+  if (s.settings_overlay) {
     return;
   }
   hide_controls();
-  if (animation_timer) {
-    lv_timer_pause(animation_timer);
+  if (s.animation_timer) {
+    lv_timer_pause(s.animation_timer);
   }
 
   // Full-screen blocker (also swallows tap-to-return)
-  settings_overlay = lv_obj_create(qr_viewer_screen);
-  lv_obj_remove_style_all(settings_overlay);
-  lv_obj_set_size(settings_overlay, LV_PCT(100), LV_PCT(100));
-  lv_obj_set_style_bg_opa(settings_overlay, LV_OPA_TRANSP, 0);
-  lv_obj_add_flag(settings_overlay, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_clear_flag(settings_overlay, LV_OBJ_FLAG_SCROLLABLE);
+  s.settings_overlay = lv_obj_create(s.screen);
+  lv_obj_remove_style_all(s.settings_overlay);
+  lv_obj_set_size(s.settings_overlay, LV_PCT(100), LV_PCT(100));
+  lv_obj_set_style_bg_opa(s.settings_overlay, LV_OPA_TRANSP, 0);
+  lv_obj_add_flag(s.settings_overlay, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_clear_flag(s.settings_overlay, LV_OBJ_FLAG_SCROLLABLE);
 
-  lv_obj_t *panel = lv_obj_create(settings_overlay);
+  lv_obj_t *panel = lv_obj_create(s.settings_overlay);
   lv_obj_set_size(panel, LV_PCT(85), LV_SIZE_CONTENT);
   lv_obj_align(panel, LV_ALIGN_BOTTOM_MID, 0, -12);
   theme_apply_frame(panel);
@@ -425,11 +428,11 @@ static void create_settings_overlay(void) {
   lv_obj_clear_flag(panel, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_add_flag(panel, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
 
-  density_slider = add_settings_slider(panel, "Density", QR_DENSITY_MIN,
-                                       QR_DENSITY_MAX, qr_density, NULL);
-  add_settings_slider(panel, "Brightness", QR_SHADE_MIN, QR_SHADE_MAX, qr_shade,
-                      shade_slider_cb);
-  add_settings_slider(panel, "Frame rate", QR_FPS_MIN, QR_FPS_MAX, qr_fps,
+  s.density_slider = add_settings_slider(panel, "Density", QR_DENSITY_MIN,
+                                         QR_DENSITY_MAX, s.qr_density, NULL);
+  add_settings_slider(panel, "Brightness", QR_SHADE_MIN, QR_SHADE_MAX,
+                      s.qr_shade, shade_slider_cb);
+  add_settings_slider(panel, "Frame rate", QR_FPS_MIN, QR_FPS_MAX, s.qr_fps,
                       fps_slider_cb);
 
   lv_obj_t *close_btn = theme_create_button(panel, "Close", true);
@@ -446,54 +449,53 @@ static void settings_btn_cb(lv_event_t *e) {
 
 static void hide_message_timer_cb(lv_timer_t *timer) {
   lv_obj_del(lv_timer_get_user_data(timer));
-  message_timer = NULL;
+  s.message_timer = NULL;
 }
 
 static bool setup_qr_viewer_ui(lv_obj_t *parent, const char *title) {
-  qr_viewer_screen = lv_obj_create(parent);
-  lv_obj_set_size(qr_viewer_screen, LV_PCT(100), LV_PCT(100));
-  lv_obj_set_style_bg_color(qr_viewer_screen, current_light_color(), 0);
-  lv_obj_set_style_bg_opa(qr_viewer_screen, LV_OPA_COVER, 0);
-  lv_obj_set_style_pad_all(qr_viewer_screen, 10, 0);
-  lv_obj_clear_flag(qr_viewer_screen, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_add_event_cb(qr_viewer_screen, screen_clicked_cb, LV_EVENT_CLICKED,
-                      NULL);
+  s.screen = lv_obj_create(parent);
+  lv_obj_set_size(s.screen, LV_PCT(100), LV_PCT(100));
+  lv_obj_set_style_bg_color(s.screen, current_light_color(), 0);
+  lv_obj_set_style_bg_opa(s.screen, LV_OPA_COVER, 0);
+  lv_obj_set_style_pad_all(s.screen, 10, 0);
+  lv_obj_clear_flag(s.screen, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_event_cb(s.screen, screen_clicked_cb, LV_EVENT_CLICKED, NULL);
   // Density is only adjustable from this page, so a saved value too low for
   // this payload must not make the export unreachable.
-  view = prepare_view(qr_density);
-  while (!view && qr_density < QR_DENSITY_MAX) {
-    qr_density = LV_MIN(qr_density + 50, QR_DENSITY_MAX);
-    view = prepare_view(qr_density);
+  s.view = prepare_view(s.qr_density);
+  while (!s.view && s.qr_density < QR_DENSITY_MAX) {
+    s.qr_density = LV_MIN(s.qr_density + 50, QR_DENSITY_MAX);
+    s.view = prepare_view(s.qr_density);
   }
-  if (!view)
+  if (!s.view)
     return false;
-  animation_timer = lv_timer_create(animation_timer_cb, 1000 / qr_fps, NULL);
-  if (!animation_timer)
+  s.animation_timer =
+      lv_timer_create(animation_timer_cb, 1000 / s.qr_fps, NULL);
+  if (!s.animation_timer)
     return false;
   set_paused(false);
-  settings_button =
-      ui_create_settings_button(qr_viewer_screen, settings_btn_cb);
-  lv_obj_set_style_bg_opa(settings_button, LV_OPA_COVER, 0);
-  lv_obj_set_style_bg_color(settings_button, bg_color(), 0);
-  lv_obj_add_flag(settings_button, LV_OBJ_FLAG_HIDDEN);
-  done_button = theme_create_button(qr_viewer_screen, "Done", true);
-  lv_obj_set_size(done_button, theme_min_dim() * 3 / 5,
+  s.settings_button = ui_create_settings_button(s.screen, settings_btn_cb);
+  lv_obj_set_style_bg_opa(s.settings_button, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(s.settings_button, bg_color(), 0);
+  lv_obj_add_flag(s.settings_button, LV_OBJ_FLAG_HIDDEN);
+  s.done_button = theme_create_button(s.screen, "Done", true);
+  lv_obj_set_size(s.done_button, theme_min_dim() * 3 / 5,
                   theme_button_height() * 3 / 2);
-  lv_obj_set_style_bg_opa(done_button, LV_OPA_COVER, 0);
-  lv_obj_add_event_cb(done_button, done_button_cb, LV_EVENT_CLICKED, NULL);
-  lv_obj_add_flag(done_button, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_style_bg_opa(s.done_button, LV_OPA_COVER, 0);
+  lv_obj_add_event_cb(s.done_button, done_button_cb, LV_EVENT_CLICKED, NULL);
+  lv_obj_add_flag(s.done_button, LV_OBJ_FLAG_HIDDEN);
   position_done_button();
   if (title) {
-    lv_obj_t *msgbox = lv_obj_create(qr_viewer_screen);
+    lv_obj_t *msgbox = lv_obj_create(s.screen);
     lv_obj_set_size(msgbox, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
     theme_apply_frame(msgbox);
     lv_obj_set_style_bg_opa(msgbox, LV_OPA_COVER, 0);
     lv_obj_center(msgbox);
     lv_obj_t *label = theme_create_label(msgbox, title, false);
     lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
-    message_timer = lv_timer_create(hide_message_timer_cb, 2000, msgbox);
-    if (message_timer)
-      lv_timer_set_repeat_count(message_timer, 1);
+    s.message_timer = lv_timer_create(hide_message_timer_cb, 2000, msgbox);
+    if (s.message_timer)
+      lv_timer_set_repeat_count(s.message_timer, 1);
     else
       lv_obj_delete(msgbox);
   }
@@ -511,12 +513,12 @@ bool qr_viewer_page_create_with_format(lv_obj_t *parent, int qr_format,
     return false;
   qr_viewer_page_destroy();
   session_cleanup_register(qr_viewer_page_destroy);
-  qr_content_copy = copy;
-  qr_source_format = qr_format;
-  qr_density = settings_get_qr_density();
-  qr_shade = settings_get_qr_shade();
-  qr_fps = settings_get_qr_fps();
-  return_callback = return_cb;
+  s.qr_content_copy = copy;
+  s.qr_source_format = qr_format;
+  s.qr_density = settings_get_qr_density();
+  s.qr_shade = settings_get_qr_shade();
+  s.qr_fps = settings_get_qr_fps();
+  s.return_callback = return_cb;
   if (!setup_qr_viewer_ui(parent, title)) {
     qr_viewer_page_destroy();
     return false;
@@ -540,7 +542,7 @@ static void fullscreen_close_cb(void) { qr_viewer_page_destroy(); }
 
 static void fullscreen_clicked_cb(lv_event_t *e) {
   fullscreen_ctx_t *ctx = lv_event_get_user_data(e);
-  if (qr_viewer_screen)
+  if (s.screen)
     return;
   qr_viewer_page_create(lv_screen_active(), ctx->content, ctx->title,
                         fullscreen_close_cb);
@@ -548,7 +550,7 @@ static void fullscreen_clicked_cb(lv_event_t *e) {
 
 static void fullscreen_delete_cb(lv_event_t *e) {
   fullscreen_ctx_t *ctx = lv_event_get_user_data(e);
-  free(ctx->content);
+  SECURE_FREE_STRING(ctx->content);
   free(ctx->title);
   free(ctx);
 }
@@ -575,34 +577,28 @@ void qr_viewer_attach_fullscreen(lv_obj_t *obj, const char *content,
 }
 
 void qr_viewer_page_show(void) {
-  if (qr_viewer_screen) {
-    lv_obj_clear_flag(qr_viewer_screen, LV_OBJ_FLAG_HIDDEN);
+  if (s.screen) {
+    lv_obj_clear_flag(s.screen, LV_OBJ_FLAG_HIDDEN);
   }
 }
 
 void qr_viewer_page_hide(void) {
-  if (qr_viewer_screen) {
-    lv_obj_add_flag(qr_viewer_screen, LV_OBJ_FLAG_HIDDEN);
+  if (s.screen) {
+    lv_obj_add_flag(s.screen, LV_OBJ_FLAG_HIDDEN);
   }
 }
 
 void qr_viewer_page_destroy(void) {
   session_cleanup_unregister(qr_viewer_page_destroy);
-  if (animation_timer)
-    lv_timer_del(animation_timer);
-  if (message_timer)
-    lv_timer_del(message_timer);
-  if (controls_timer)
-    lv_timer_del(controls_timer);
-  animation_timer = message_timer = controls_timer = NULL;
-  free_view(view);
-  view = NULL;
-  free(qr_content_copy);
-  qr_content_copy = NULL;
-  if (qr_viewer_screen)
-    lv_obj_del(qr_viewer_screen);
-  qr_viewer_screen = NULL;
-  settings_overlay = density_slider = settings_button = done_button = NULL;
-  return_callback = NULL;
-  paused = false;
+  if (s.animation_timer)
+    lv_timer_del(s.animation_timer);
+  if (s.message_timer)
+    lv_timer_del(s.message_timer);
+  if (s.controls_timer)
+    lv_timer_del(s.controls_timer);
+  free_view(s.view);
+  SECURE_FREE_STRING(s.qr_content_copy);
+  if (s.screen)
+    lv_obj_del(s.screen);
+  secure_memzero(&s, sizeof(s));
 }
