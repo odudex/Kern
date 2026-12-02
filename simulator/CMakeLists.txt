@@ -219,6 +219,7 @@ set(APP_UI_SOURCES
     ${APP_UI_DIR}/oneshot.c
     ${APP_UI_DIR}/path_keypad.c
     ${APP_UI_DIR}/power.c
+    ${APP_UI_DIR}/qr_grid_view.c
     ${APP_UI_DIR}/qr_widget.c
     ${APP_UI_DIR}/word_selector.c
     ${APP_UI_DIR}/wallet_source_picker.c
