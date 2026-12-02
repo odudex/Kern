@@ -262,6 +262,24 @@ int bip39_filter_last_word_by_prefix(const char entered_words[24][16],
   return count;
 }
 
+int bip39_filter_count_last_word_matches(const char entered_words[24][16],
+                                         int word_count, const char *prefix,
+                                         int prefix_len) {
+  if (!wordlist)
+    return 0;
+
+  int total = ensure_last_word_cache(entered_words, word_count);
+  if (!prefix || prefix_len <= 0)
+    return total;
+
+  int count = 0;
+  for (int i = 0; i < total; i++) {
+    if (strncmp(valid_last_words_cache[i], prefix, prefix_len) == 0)
+      count++;
+  }
+  return count;
+}
+
 bool bip39_filter_complete_last_word(char entered_words[24][16],
                                      int word_count) {
   if (!wordlist || !entered_words || word_count < 12 || word_count > 24 ||

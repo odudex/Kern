@@ -105,6 +105,19 @@ KERN_WARN_UNUSED_RESULT int bip39_filter_last_word_by_prefix(
     int prefix_len, const char **out_words, int max_words);
 
 /**
+ * Count the valid last words that start with a prefix.
+ * @param entered_words Array of first N-1 words
+ * @param word_count Total word count (12 or 24)
+ * @param prefix Prefix to match, every valid last word if empty
+ * @param prefix_len Length of prefix
+ * @return Number of matching valid last words
+ */
+KERN_WARN_UNUSED_RESULT int
+bip39_filter_count_last_word_matches(const char entered_words[24][16],
+                                     int word_count, const char *prefix,
+                                     int prefix_len);
+
+/**
  * Replace the last word with the checksum-valid word that keeps its entropy
  * bits (all zero when it is not a BIP39 word), given the words before it.
  * @param entered_words All word_count words
