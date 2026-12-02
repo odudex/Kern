@@ -272,11 +272,6 @@ void store_descriptor_page_show(void) {
     lv_obj_clear_flag(main_screen, LV_OBJ_FLAG_HIDDEN);
 }
 
-void store_descriptor_page_hide(void) {
-  if (main_screen)
-    lv_obj_add_flag(main_screen, LV_OBJ_FLAG_HIDDEN);
-}
-
 void store_descriptor_page_destroy(void) {
   session_cleanup_unregister(store_descriptor_page_destroy);
   ui_oneshot_cancel(&save_timer);

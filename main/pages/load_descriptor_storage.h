@@ -23,7 +23,6 @@ void load_descriptor_storage_page_create(lv_obj_t *parent,
                                          void (*success_cb)(void),
                                          storage_location_t location);
 void load_descriptor_storage_page_show(void);
-void load_descriptor_storage_page_hide(void);
 void load_descriptor_storage_page_destroy(void);
 
 #endif /* LOAD_DESCRIPTOR_STORAGE_H */

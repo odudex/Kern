@@ -147,11 +147,6 @@ void pin_settings_page_show(void) {
     ui_menu_show(settings_menu);
 }
 
-void pin_settings_page_hide(void) {
-  if (settings_menu)
-    ui_menu_hide(settings_menu);
-}
-
 void pin_settings_page_destroy(void) {
   session_cleanup_unregister(pin_settings_page_destroy);
   destroy_threshold_page();

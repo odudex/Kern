@@ -22,7 +22,6 @@ void load_storage_page_create(lv_obj_t *parent, void (*return_cb)(void),
                               void (*success_cb)(void),
                               storage_location_t location);
 void load_storage_page_show(void);
-void load_storage_page_hide(void);
 void load_storage_page_destroy(void);
 
 #endif /* LOAD_STORAGE_H */

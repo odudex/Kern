@@ -7,7 +7,6 @@
 
 void pin_settings_page_create(lv_obj_t *parent, void (*return_cb)(void));
 void pin_settings_page_show(void);
-void pin_settings_page_hide(void);
 void pin_settings_page_destroy(void);
 
 #endif // PIN_SETTINGS_H

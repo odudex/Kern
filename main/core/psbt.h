@@ -176,9 +176,6 @@ psbt_fee_is_trusted_for_signing(const struct wally_psbt *psbt,
 KERN_WARN_UNUSED_RESULT bool
 psbt_input_is_taproot(const struct wally_psbt *psbt, size_t i);
 
-// Get input value in satoshis
-uint64_t psbt_get_input_value(const struct wally_psbt *psbt, size_t index);
-
 // Sum of every output's value. False when the transaction cannot be read or
 // an amount is out of range, in which case nothing about the fee is knowable.
 KERN_WARN_UNUSED_RESULT bool

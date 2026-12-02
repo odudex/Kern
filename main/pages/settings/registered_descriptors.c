@@ -318,17 +318,6 @@ void registered_descriptors_page_show(void) {
     ui_menu_show(rd_menu);
 }
 
-void registered_descriptors_page_hide(void) {
-  if (rd_screen)
-    lv_obj_add_flag(rd_screen, LV_OBJ_FLAG_HIDDEN);
-  if (detail_screen)
-    lv_obj_add_flag(detail_screen, LV_OBJ_FLAG_HIDDEN);
-  if (action_menu)
-    ui_menu_hide(action_menu);
-  if (rd_menu)
-    ui_menu_hide(rd_menu);
-}
-
 void registered_descriptors_page_destroy(void) {
   session_cleanup_unregister(registered_descriptors_page_destroy);
   if (detail_screen) {

@@ -44,11 +44,6 @@ void qr_viewer_attach_fullscreen(lv_obj_t *obj, const char *content,
 void qr_viewer_page_show(void);
 
 /**
- * Hide the QR viewer page
- */
-void qr_viewer_page_hide(void);
-
-/**
  * Destroy the QR viewer page and free resources
  */
 void qr_viewer_page_destroy(void);

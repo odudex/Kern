@@ -171,11 +171,6 @@ void self_test_page_show(void) {
     lv_obj_clear_flag(screen, LV_OBJ_FLAG_HIDDEN);
 }
 
-void self_test_page_hide(void) {
-  if (screen)
-    lv_obj_add_flag(screen, LV_OBJ_FLAG_HIDDEN);
-}
-
 void self_test_page_destroy(void) {
   session_cleanup_unregister(self_test_page_destroy);
   ui_oneshot_cancel(&rerun);

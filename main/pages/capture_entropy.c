@@ -356,11 +356,6 @@ void capture_entropy_page_show(void) {
     lv_obj_clear_flag(s.capture_screen, LV_OBJ_FLAG_HIDDEN);
 }
 
-void capture_entropy_page_hide(void) {
-  if (s.is_initialized && !s.closing && s.capture_screen)
-    lv_obj_add_flag(s.capture_screen, LV_OBJ_FLAG_HIDDEN);
-}
-
 void capture_entropy_page_destroy(void) {
   session_cleanup_unregister(capture_entropy_page_destroy);
   s.closing = true;
@@ -396,8 +391,3 @@ bool capture_entropy_get_hash(uint8_t *hash_out) {
 }
 
 bool capture_entropy_has_result(void) { return s.entropy_captured; }
-
-void capture_entropy_clear(void) {
-  s.entropy_captured = false;
-  secure_memzero(s.captured_entropy, sizeof(s.captured_entropy));
-}

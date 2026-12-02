@@ -228,8 +228,6 @@ void firmware_update_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
 
 void firmware_update_page_show(void) { sd_file_browser_show(); }
 
-void firmware_update_page_hide(void) { sd_file_browser_hide(); }
-
 void firmware_update_page_destroy(void) {
   while (__atomic_load_n(&task_running, __ATOMIC_ACQUIRE))
     vTaskDelay(1);

@@ -154,11 +154,6 @@ void security_settings_page_show(void) {
     ui_menu_show(security_menu);
 }
 
-void security_settings_page_hide(void) {
-  if (security_menu)
-    ui_menu_hide(security_menu);
-}
-
 void security_settings_page_destroy(void) {
   session_cleanup_unregister(security_settings_page_destroy);
   pin_settings_page_destroy();
