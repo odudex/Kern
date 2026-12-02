@@ -12,6 +12,7 @@
 #include "core/wallet.h"
 #include "pages/home/home.h"
 #include "pages/home/backup/mnemonic_qr.h"
+#include "pages/login/login.h"
 #include "pages/shared/kef_encrypt_page.h"
 #include "pages/shared/kef_decrypt_page.h"
 #include "pages/shared/key_confirmation.h"
@@ -23,8 +24,10 @@
 #include "pages/scan/scan_internal.h"
 #include "pages/shared/qr_viewer.h"
 #include "qr/parser.h"
+#include "ui/dialog.h"
 #include "ui/display_cleanup.h"
 #include "ui/input_helpers.h"
+#include "ui/nav.h"
 #include "ui/theme_widgets.h"
 #include "utils/session.h"
 #include "utils/session_cleanup.h"
@@ -101,6 +104,84 @@ static void flush(lv_display_t *display, const lv_area_t *area, uint8_t *pixels)
 }
 static void worker(void) { vTaskDelay(10); }
 
+/* --- ui_nav lifecycle test harness --- */
+static char nav_log[128];
+static void nav_append(const char *tag) {
+  size_t cur = strlen(nav_log);
+  size_t add = strlen(tag);
+  assert(cur + add < sizeof(nav_log));
+  memcpy(nav_log + cur, tag, add + 1);
+}
+static void nav_a_create(lv_obj_t *p, void (*ret)(void), void *arg) {
+  (void)p; (void)ret; (void)arg;
+  nav_append("Ac");
+}
+static void nav_a_show(void) { nav_append("As"); }
+static void nav_a_hide(void) { nav_append("Ah"); }
+static void nav_a_destroy(void) { nav_append("Ad"); }
+static void nav_a_resume(void) { nav_append("Ar"); }
+static const ui_page_ops_t nav_ops_a = {
+    nav_a_create, nav_a_show, nav_a_hide, nav_a_destroy, nav_a_resume};
+
+static void nav_b_create(lv_obj_t *p, void (*ret)(void), void *arg) {
+  (void)p; (void)ret; (void)arg;
+  nav_append("Bc");
+}
+static void nav_b_show(void) { nav_append("Bs"); }
+static void nav_b_hide(void) { nav_append("Bh"); }
+static void nav_b_destroy(void) { nav_append("Bd"); }
+static const ui_page_ops_t nav_ops_b = {
+    nav_b_create, nav_b_show, nav_b_hide, nav_b_destroy, NULL};
+
+static void nav_fail_create(lv_obj_t *p, void (*ret)(void), void *arg) {
+  (void)p; (void)arg;
+  nav_append("Fc");
+  ret(); /* synchronous pop inside create must suppress show() */
+}
+static void nav_fail_show(void) { nav_append("Fs"); }
+static void nav_fail_destroy(void) { nav_append("Fd"); }
+static const ui_page_ops_t nav_ops_fail = {
+    nav_fail_create, nav_fail_show, NULL, nav_fail_destroy, NULL};
+
+static void test_ui_nav(void) {
+  nav_log[0] = '\0';
+  ui_nav_push(&nav_ops_a, NULL);
+  assert(ui_nav_depth() == 1);
+  ui_nav_push(&nav_ops_b, NULL);
+  assert(ui_nav_depth() == 2);
+  ui_nav_pop();
+  assert(ui_nav_depth() == 1);
+  assert(!strcmp(nav_log, "AcAsAhBcBsBdArAs"));
+
+  /* A repeated or late return must leave the root alone. */
+  nav_log[0] = '\0';
+  ui_nav_pop();
+  assert(ui_nav_depth() == 1);
+  assert(nav_log[0] == '\0');
+
+  /* Immediate pop inside create() must not invoke show() on the popped page. */
+  nav_log[0] = '\0';
+  ui_nav_push(&nav_ops_fail, NULL);
+  assert(ui_nav_depth() == 1);
+  assert(!strcmp(nav_log, "AhFcFdArAs"));
+
+  /* pop_to_root tears down multiple levels LIFO and resumes root once. */
+  nav_log[0] = '\0';
+  ui_nav_push(&nav_ops_b, NULL);
+  ui_nav_push(&nav_ops_b, NULL);
+  assert(ui_nav_depth() == 3);
+  ui_nav_pop_to_root();
+  assert(ui_nav_depth() == 1);
+  assert(!strcmp(nav_log, "AhBcBsBhBcBsBdBdArAs"));
+
+  /* session_cleanup_run() clears remaining nav frames LIFO. */
+  nav_log[0] = '\0';
+  ui_nav_push(&nav_ops_b, NULL);
+  session_cleanup_run();
+  assert(ui_nav_depth() == 0);
+  assert(!strcmp(nav_log, "AhBcBsBdAd"));
+}
+
 int main(void) {
   lv_init();
   lv_display_t *display = lv_display_create(720, 720);
@@ -169,7 +250,39 @@ int main(void) {
 
   assert(key_load_from_mnemonic(mnemonic, NULL, false));
   assert(wallet_init(WALLET_NETWORK_MAINNET));
+  test_ui_nav();
+  login_page_create(lv_screen_active());
+  assert(lv_obj_get_child_count(lv_screen_active()) > 0);
   home_page_create(lv_screen_active());
+  /* home_page_create must reclaim login_page widgets instead of leaving them
+   * hidden on the active screen for the rest of the session. */
+  assert(lv_obj_get_child_count(lv_screen_active()) == 1);
+  assert(ui_nav_depth() == 1);
+
+  /* A timed error dialog must take the taps aimed at the page around it, or
+   * that page could fire the return the dialog's timer is about to. */
+  dialog_show_error_timeout("Fixture", NULL, 0);
+  lv_obj_update_layout(lv_screen_active());
+  lv_obj_t *error_dialog = lv_obj_get_child(lv_screen_active(), -1);
+  lv_point_t corner = {1, 1};
+  assert(lv_indev_search_obj(lv_screen_active(), &corner) == error_dialog);
+  lv_obj_delete(error_dialog);
+
+  /* Returning to home after a child lost the wallet must end the session
+   * rather than leave an empty root page. */
+  nav_log[0] = '\0';
+  ui_nav_push(&nav_ops_b, NULL);
+  wallet_cleanup();
+  ui_nav_pop();
+  assert(!key_is_loaded());
+  assert(ui_nav_depth() == 0);
+  assert(screensaver_is_active());
+  screensaver_destroy();
+  assert(key_load_from_mnemonic(mnemonic, NULL, false));
+  assert(wallet_init(WALLET_NETWORK_MAINNET));
+  home_page_create(lv_screen_active());
+  assert(ui_nav_depth() == 1);
+
   mnemonic_qr_page_create(lv_screen_active(), unexpected_callback);
   kef_encrypt_page_create(lv_screen_active(), unexpected_callback, NULL,
                           (const uint8_t *)mnemonic, strlen(mnemonic), "test", true);

@@ -7,89 +7,54 @@
 #include "../../ui/input_helpers.h"
 #include "../../ui/key_info.h"
 #include "../../ui/menu.h"
+#include "../../ui/nav.h"
 #include "../../ui/power.h"
 #include "../../ui/theme_widgets.h"
-#include "../../utils/session_cleanup.h"
 #include "../load/load.h"
+#include "../login/login.h"
 #include "../scan/scan.h"
+#include "../session_lock.h"
 #include "../settings/wallet_settings.h"
 #include "addresses.h"
 #include "advanced_tools.h"
 #include "backup/backup_menu.h"
 #include "public_key.h"
 #include <bsp/pmic.h>
-#include <esp_log.h>
 #include <string.h>
 
-static lv_obj_t *home_screen = NULL;
-static lv_obj_t *power_button = NULL;
-static lv_obj_t *settings_button = NULL;
-static ui_menu_t *main_menu = NULL;
-static void menu_backup_cb(void);
-static void menu_xpub_cb(void);
-static void menu_addresses_cb(void);
-static void menu_scan_cb(void);
-static void menu_load_cb(void);
-static void menu_advanced_tools_cb(void);
-static void return_from_backup_menu_cb(void);
-static void return_from_public_key_cb(void);
-static void return_from_addresses_cb(void);
-static void return_from_scan_cb(void);
-static void return_from_load_cb(void);
-static void return_from_advanced_tools_cb(void);
-static void return_from_wallet_settings_cb(void);
+static struct {
+  lv_obj_t *parent;
+  lv_obj_t *screen;
+  lv_obj_t *power_button;
+  lv_obj_t *settings_button;
+  ui_menu_t *main_menu;
+  char saved_fingerprint[9];
+} s;
 
-static void menu_backup_cb(void) {
-  home_page_hide();
-  backup_menu_page_create(lv_screen_active(), return_from_backup_menu_cb);
-  backup_menu_page_show();
-}
+/* --- Child page adapters --- */
 
-static void menu_xpub_cb(void) {
-  home_page_hide();
-  public_key_page_create(lv_screen_active(), return_from_public_key_cb);
-  public_key_page_show();
-}
+UI_NAV_SIMPLE_OPS(backup_menu_ops, backup_menu_page);
+UI_NAV_SIMPLE_OPS(public_key_ops, public_key_page);
+UI_NAV_SIMPLE_OPS(addresses_ops, addresses_page);
+UI_NAV_SIMPLE_OPS(scan_ops, scan_page);
+UI_NAV_SIMPLE_OPS(load_ops, load_page);
+UI_NAV_SIMPLE_OPS(advanced_tools_ops, advanced_tools_page);
+UI_NAV_SIMPLE_OPS(wallet_settings_ops, wallet_settings_page);
 
-static void menu_addresses_cb(void) {
-  home_page_hide();
-  addresses_page_create(lv_screen_active(), return_from_addresses_cb);
-  addresses_page_show();
-}
+/* --- Menu actions --- */
 
-static char saved_fingerprint[9];
-
-static void save_key_snapshot(void) {
-  if (!key_get_fingerprint_hex(saved_fingerprint))
-    saved_fingerprint[0] = '\0';
-}
-
-static bool key_snapshot_changed(void) {
-  char current_fp[9];
-  if (!key_get_fingerprint_hex(current_fp))
-    current_fp[0] = '\0';
-  return strcmp(saved_fingerprint, current_fp) != 0;
-}
-
-static void menu_scan_cb(void) {
-  save_key_snapshot();
-  home_page_hide();
-  scan_page_create(lv_screen_active(), return_from_scan_cb);
-  scan_page_show();
-}
-
-static void menu_load_cb(void) {
-  save_key_snapshot();
-  home_page_hide();
-  load_page_create(lv_screen_active(), return_from_load_cb);
-  load_page_show();
-}
-
+static void menu_backup_cb(void) { ui_nav_push(&backup_menu_ops, NULL); }
+static void menu_xpub_cb(void) { ui_nav_push(&public_key_ops, NULL); }
+static void menu_addresses_cb(void) { ui_nav_push(&addresses_ops, NULL); }
+static void menu_scan_cb(void) { ui_nav_push(&scan_ops, NULL); }
+static void menu_load_cb(void) { ui_nav_push(&load_ops, NULL); }
 static void menu_advanced_tools_cb(void) {
-  save_key_snapshot();
-  home_page_hide();
-  advanced_tools_page_create(lv_screen_active(), return_from_advanced_tools_cb);
-  advanced_tools_page_show();
+  ui_nav_push(&advanced_tools_ops, NULL);
+}
+
+static void settings_button_cb(lv_event_t *e) {
+  (void)e;
+  ui_nav_push(&wallet_settings_ops, NULL);
 }
 
 static void power_button_cb(lv_event_t *e) {
@@ -102,143 +67,131 @@ static void power_button_cb(lv_event_t *e) {
                       DIALOG_STYLE_OVERLAY);
 }
 
-// Helper to refresh home if settings were changed
-static void refresh_home_if_needed(void) {
-  if (wallet_settings_were_applied()) {
-    home_page_destroy();
-    home_page_create(lv_screen_active());
+/* --- Home UI lifecycle --- */
+
+static void save_key_snapshot(void) {
+  if (!key_get_fingerprint_hex(s.saved_fingerprint))
+    s.saved_fingerprint[0] = '\0';
+}
+
+static bool key_snapshot_changed(void) {
+  char current_fp[9];
+  if (!key_get_fingerprint_hex(current_fp))
+    current_fp[0] = '\0';
+  return strcmp(s.saved_fingerprint, current_fp) != 0;
+}
+
+static void home_destroy_widgets(void) {
+  if (s.power_button) {
+    lv_obj_del(s.power_button);
+    s.power_button = NULL;
   }
-  home_page_show();
-}
-
-static void return_from_backup_menu_cb(void) {
-  backup_menu_page_destroy();
-  home_page_show();
-}
-
-static void return_from_public_key_cb(void) {
-  public_key_page_destroy();
-  refresh_home_if_needed();
-}
-
-static void return_from_addresses_cb(void) {
-  addresses_page_destroy();
-  refresh_home_if_needed();
-}
-
-static void return_from_scan_cb(void) {
-  scan_page_destroy();
-  if (key_snapshot_changed() || wallet_settings_were_applied()) {
-    home_page_destroy();
-    home_page_create(lv_screen_active());
+  if (s.settings_button) {
+    lv_obj_del(s.settings_button);
+    s.settings_button = NULL;
   }
-  home_page_show();
-}
-
-static void return_from_load_cb(void) {
-  load_page_destroy();
-  if (key_snapshot_changed() || wallet_settings_were_applied()) {
-    home_page_destroy();
-    home_page_create(lv_screen_active());
+  if (s.main_menu) {
+    ui_menu_destroy(s.main_menu);
+    s.main_menu = NULL;
   }
-  home_page_show();
-}
-
-static void return_from_advanced_tools_cb(void) {
-  advanced_tools_page_destroy();
-  if (key_snapshot_changed() || wallet_settings_were_applied()) {
-    home_page_destroy();
-    home_page_create(lv_screen_active());
+  if (s.screen) {
+    lv_obj_del(s.screen);
+    s.screen = NULL;
   }
-  home_page_show();
 }
 
-static void settings_button_cb(lv_event_t *e) {
-  (void)e;
-  home_page_hide();
-  wallet_settings_page_create(lv_screen_active(),
-                              return_from_wallet_settings_cb);
-  wallet_settings_page_show();
-}
-
-static void return_from_wallet_settings_cb(void) {
-  wallet_settings_page_destroy();
-  refresh_home_if_needed();
-}
-
-void home_page_create(lv_obj_t *parent) {
-  session_cleanup_register(home_page_destroy);
+static void home_build_widgets(lv_obj_t *parent) {
   if (!parent || !key_is_loaded() || !wallet_is_initialized())
     return;
 
-  home_screen = theme_create_page_container(parent);
+  save_key_snapshot();
+  s.screen = theme_create_page_container(parent);
 
-  main_menu = ui_menu_create(home_screen, "", NULL);
-  if (!main_menu)
+  s.main_menu = ui_menu_create(s.screen, "", NULL);
+  if (!s.main_menu)
     return;
 
   // Replace empty title with key info header inside the nav bar so the
   // fingerprint/battery row aligns with the power/settings corner buttons.
-  ui_menu_set_title_visible(main_menu, false);
-  lv_obj_t *header = ui_key_info_create(ui_menu_get_nav_bar(main_menu));
+  ui_menu_set_title_visible(s.main_menu, false);
+  lv_obj_t *header = ui_key_info_create(ui_menu_get_nav_bar(s.main_menu));
   ui_battery_create(header);
 
-  ui_menu_add_entry_with_icon(main_menu, ICON_QR_CODE, "Scan", menu_scan_cb);
-  ui_menu_add_entry_with_icon(main_menu, ICON_SD_CARD, "Load", menu_load_cb);
-  ui_menu_add_entry_with_icon(main_menu, ICON_XPUB, "Extended Public Key",
+  ui_menu_add_entry_with_icon(s.main_menu, ICON_QR_CODE, "Scan", menu_scan_cb);
+  ui_menu_add_entry_with_icon(s.main_menu, ICON_SD_CARD, "Load", menu_load_cb);
+  ui_menu_add_entry_with_icon(s.main_menu, ICON_XPUB, "Extended Public Key",
                               menu_xpub_cb);
-  ui_menu_add_entry_with_icon(main_menu, LV_SYMBOL_LIST, "Addresses",
+  ui_menu_add_entry_with_icon(s.main_menu, LV_SYMBOL_LIST, "Addresses",
                               menu_addresses_cb);
-  ui_menu_add_entry_with_icon(main_menu, ICON_BOX_ARCHIVE, "Back Up",
+  ui_menu_add_entry_with_icon(s.main_menu, ICON_BOX_ARCHIVE, "Back Up",
                               menu_backup_cb);
-  ui_menu_add_entry_with_icon(main_menu, ICON_TOOLBOX, "Advanced Tools",
+  ui_menu_add_entry_with_icon(s.main_menu, ICON_TOOLBOX, "Advanced Tools",
                               menu_advanced_tools_cb);
 
   // Power button at top-left (power-off on PMIC boards, unload+reboot
   // otherwise)
-  power_button = ui_create_power_button(home_screen, power_button_cb);
+  s.power_button = ui_create_power_button(s.screen, power_button_cb);
 
   // Settings button at top-right
-  settings_button = ui_create_settings_button(home_screen, settings_button_cb);
+  s.settings_button = ui_create_settings_button(s.screen, settings_button_cb);
+}
+
+static void home_nav_create(lv_obj_t *parent, void (*return_cb)(void),
+                            void *arg) {
+  (void)return_cb;
+  (void)arg;
+  s.parent = parent;
+  home_build_widgets(parent);
+}
+
+static void home_on_resume(void) {
+  bool settings_applied = wallet_settings_were_applied();
+
+  /* A child that failed to reload the key or the wallet leaves nothing home
+   * can show or act on, so the session ends here. */
+  if (!key_is_loaded() || !wallet_is_initialized()) {
+    session_lock_now();
+    return;
+  }
+
+  if (settings_applied || key_snapshot_changed()) {
+    lv_obj_t *parent = s.parent ? s.parent : lv_screen_active();
+    home_destroy_widgets();
+    home_build_widgets(parent);
+  }
+}
+
+static void home_nav_destroy(void) {
+  home_destroy_widgets();
+  memset(&s, 0, sizeof(s));
+}
+
+static const ui_page_ops_t home_page_ops = {
+    .create = home_nav_create,
+    .show = home_page_show,
+    .hide = home_page_hide,
+    .destroy = home_nav_destroy,
+    .on_resume = home_on_resume,
+};
+
+void home_page_create(lv_obj_t *parent) {
+  if (!parent || !key_is_loaded() || !wallet_is_initialized())
+    return;
+  /* Reclaim login screen LVGL objects now that a wallet session is active. */
+  login_page_destroy();
+  ui_nav_replace_root_on(parent, &home_page_ops, NULL);
 }
 
 void home_page_show(void) {
-  if (home_screen) {
-    lv_obj_clear_flag(home_screen, LV_OBJ_FLAG_HIDDEN);
-  }
-  if (main_menu) {
-    ui_menu_show(main_menu);
-  }
+  if (s.screen)
+    lv_obj_clear_flag(s.screen, LV_OBJ_FLAG_HIDDEN);
+  if (s.main_menu)
+    ui_menu_show(s.main_menu);
 }
 
 void home_page_hide(void) {
-  if (home_screen) {
-    lv_obj_add_flag(home_screen, LV_OBJ_FLAG_HIDDEN);
-  }
-  if (main_menu) {
-    ui_menu_hide(main_menu);
-  }
-}
-
-void home_page_destroy(void) {
-  session_cleanup_unregister(home_page_destroy);
-  if (power_button) {
-    lv_obj_del(power_button);
-    power_button = NULL;
-  }
-
-  if (settings_button) {
-    lv_obj_del(settings_button);
-    settings_button = NULL;
-  }
-
-  if (main_menu) {
-    ui_menu_destroy(main_menu);
-    main_menu = NULL;
-  }
-
-  if (home_screen) {
-    lv_obj_del(home_screen);
-    home_screen = NULL;
-  }
+  if (s.screen)
+    lv_obj_add_flag(s.screen, LV_OBJ_FLAG_HIDDEN);
+  if (s.main_menu)
+    ui_menu_hide(s.main_menu);
 }

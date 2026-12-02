@@ -214,6 +214,7 @@ set(APP_UI_SOURCES
     ${APP_UI_DIR}/input_helpers.c
     ${APP_UI_DIR}/keyboard.c
     ${APP_UI_DIR}/menu.c
+    ${APP_UI_DIR}/nav.c
     ${APP_UI_DIR}/numeric_keypad.c
     ${APP_UI_DIR}/oneshot.c
     ${APP_UI_DIR}/path_keypad.c
