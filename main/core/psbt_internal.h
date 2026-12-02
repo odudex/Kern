@@ -21,6 +21,17 @@ typedef struct {
   size_t witness_len;
 } expected_scripts_t;
 
+/* Bitcoin Core's IsWitnessProgram: OP_0 or OP_1..OP_16, then a single push of
+ * 2..40 bytes making up the whole script. */
+static inline bool psbt_spk_is_witness_program(const unsigned char *spk,
+                                               size_t spk_len) {
+  if (spk_len < 4 || spk_len > 42)
+    return false;
+  if (spk[0] != OP_0 && (spk[0] < OP_1 || spk[0] > OP_16))
+    return false;
+  return (size_t)spk[1] + 2 == spk_len;
+}
+
 #ifdef PSBT_TESTING
 KERN_WARN_UNUSED_RESULT bool claim_regenerate(const claim_t *claim,
                                               bool is_testnet,
