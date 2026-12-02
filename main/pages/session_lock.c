@@ -7,7 +7,7 @@
 #include "../core/wallet.h"
 #include "../ui/dialog.h"
 #include "../ui/display_cleanup.h"
-#include "../utils/session.h"
+#include "../ui/session.h"
 #include "../utils/session_cleanup.h"
 #include "../utils/worker_task.h"
 #include "disclaimer.h"
