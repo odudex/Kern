@@ -55,17 +55,13 @@ void advanced_tools_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
 }
 
 void advanced_tools_page_show(void) {
-  if (s.screen)
-    lv_obj_clear_flag(s.screen, LV_OBJ_FLAG_HIDDEN);
-  if (s.menu)
-    ui_menu_show(s.menu);
+  ui_show(s.screen);
+  ui_menu_show(s.menu);
 }
 
 void advanced_tools_page_hide(void) {
-  if (s.screen)
-    lv_obj_add_flag(s.screen, LV_OBJ_FLAG_HIDDEN);
-  if (s.menu)
-    ui_menu_hide(s.menu);
+  ui_hide(s.screen);
+  ui_menu_hide(s.menu);
 }
 
 void advanced_tools_page_destroy(void) {

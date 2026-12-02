@@ -276,15 +276,9 @@ void secure_boot_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
   start_task(false);
 }
 
-void secure_boot_page_show(void) {
-  if (screen)
-    lv_obj_clear_flag(screen, LV_OBJ_FLAG_HIDDEN);
-}
+void secure_boot_page_show(void) { ui_show(screen); }
 
-void secure_boot_page_hide(void) {
-  if (screen)
-    lv_obj_add_flag(screen, LV_OBJ_FLAG_HIDDEN);
-}
+void secure_boot_page_hide(void) { ui_hide(screen); }
 
 void secure_boot_page_destroy(void) {
   session_cleanup_unregister(secure_boot_page_destroy);

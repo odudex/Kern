@@ -285,8 +285,7 @@ static void word_selected_cb(void) {
     return;
 
   const char *word = s.filtered_words[selected];
-  if (s.current_menu)
-    ui_menu_hide(s.current_menu);
+  ui_menu_hide(s.current_menu);
   show_word_confirmation(word);
 }
 
@@ -399,8 +398,7 @@ void manual_input_page_create_with_word_count(lv_obj_t *parent,
 }
 
 void manual_input_page_show(void) {
-  if (s.screen)
-    lv_obj_clear_flag(s.screen, LV_OBJ_FLAG_HIDDEN);
+  ui_show(s.screen);
   if (s.current_mode == MODE_KEYBOARD_INPUT && s.keyboard) {
     ui_keyboard_show(s.keyboard);
   } else if (s.current_menu) {
@@ -409,12 +407,9 @@ void manual_input_page_show(void) {
 }
 
 void manual_input_page_hide(void) {
-  if (s.screen)
-    lv_obj_add_flag(s.screen, LV_OBJ_FLAG_HIDDEN);
-  if (s.keyboard)
-    ui_keyboard_hide(s.keyboard);
-  if (s.current_menu)
-    ui_menu_hide(s.current_menu);
+  ui_hide(s.screen);
+  ui_keyboard_hide(s.keyboard);
+  ui_menu_hide(s.current_menu);
 }
 
 void manual_input_page_destroy(void) {

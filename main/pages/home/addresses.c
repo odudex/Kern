@@ -125,18 +125,14 @@ static lv_obj_t *create_address_label(lv_obj_t *parent, const char *text,
 // Detail view back button callback
 static void detail_back_cb(lv_event_t *e) {
   (void)e;
-  if (s.detail_container)
-    lv_obj_add_flag(s.detail_container, LV_OBJ_FLAG_HIDDEN);
+  ui_hide(s.detail_container);
   if (s.detail_back_button) {
     lv_obj_del(s.detail_back_button);
     s.detail_back_button = NULL;
   }
-  if (s.screen)
-    lv_obj_clear_flag(s.screen, LV_OBJ_FLAG_HIDDEN);
-  if (s.back_button)
-    lv_obj_clear_flag(s.back_button, LV_OBJ_FLAG_HIDDEN);
-  if (s.settings_button)
-    lv_obj_clear_flag(s.settings_button, LV_OBJ_FLAG_HIDDEN);
+  ui_show(s.screen);
+  ui_show(s.back_button);
+  ui_show(s.settings_button);
 }
 
 static void show_address_detail(int index) {
@@ -147,12 +143,9 @@ static void show_address_detail(int index) {
   uint32_t addr_idx = s.stored_indices[index];
 
   // Hide main screen and buttons
-  if (s.screen)
-    lv_obj_add_flag(s.screen, LV_OBJ_FLAG_HIDDEN);
-  if (s.back_button)
-    lv_obj_add_flag(s.back_button, LV_OBJ_FLAG_HIDDEN);
-  if (s.settings_button)
-    lv_obj_add_flag(s.settings_button, LV_OBJ_FLAG_HIDDEN);
+  ui_hide(s.screen);
+  ui_hide(s.back_button);
+  ui_hide(s.settings_button);
 
   // Recreate detail container each time
   if (s.detail_container) {
@@ -490,21 +483,15 @@ void addresses_page_set_descriptor_only(size_t registry_index) {
 }
 
 void addresses_page_show(void) {
-  if (s.screen)
-    lv_obj_clear_flag(s.screen, LV_OBJ_FLAG_HIDDEN);
-  if (s.back_button)
-    lv_obj_clear_flag(s.back_button, LV_OBJ_FLAG_HIDDEN);
-  if (s.settings_button)
-    lv_obj_clear_flag(s.settings_button, LV_OBJ_FLAG_HIDDEN);
+  ui_show(s.screen);
+  ui_show(s.back_button);
+  ui_show(s.settings_button);
 }
 
 void addresses_page_hide(void) {
-  if (s.screen)
-    lv_obj_add_flag(s.screen, LV_OBJ_FLAG_HIDDEN);
-  if (s.back_button)
-    lv_obj_add_flag(s.back_button, LV_OBJ_FLAG_HIDDEN);
-  if (s.settings_button)
-    lv_obj_add_flag(s.settings_button, LV_OBJ_FLAG_HIDDEN);
+  ui_hide(s.screen);
+  ui_hide(s.back_button);
+  ui_hide(s.settings_button);
 }
 
 void addresses_page_destroy(void) {

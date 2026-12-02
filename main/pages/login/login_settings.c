@@ -194,15 +194,9 @@ void login_settings_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
   ui_menu_add_entry(settings_menu, "Self Test", self_test_cb);
 }
 
-void login_settings_page_show(void) {
-  if (settings_menu)
-    ui_menu_show(settings_menu);
-}
+void login_settings_page_show(void) { ui_menu_show(settings_menu); }
 
-void login_settings_page_hide(void) {
-  if (settings_menu)
-    ui_menu_hide(settings_menu);
-}
+void login_settings_page_hide(void) { ui_menu_hide(settings_menu); }
 
 void login_settings_page_destroy(void) {
   session_cleanup_unregister(login_settings_page_destroy);

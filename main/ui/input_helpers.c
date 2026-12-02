@@ -353,21 +353,15 @@ void ui_text_input_enable_scan(ui_text_input_t *input,
 }
 
 void ui_text_input_show(ui_text_input_t *input) {
-  if (input->textarea)
-    lv_obj_clear_flag(input->textarea, LV_OBJ_FLAG_HIDDEN);
-  if (input->eye_btn)
-    lv_obj_clear_flag(input->eye_btn, LV_OBJ_FLAG_HIDDEN);
-  if (input->keyboard)
-    lv_obj_clear_flag(input->keyboard, LV_OBJ_FLAG_HIDDEN);
+  ui_show(input->textarea);
+  ui_show(input->eye_btn);
+  ui_show(input->keyboard);
 }
 
 void ui_text_input_hide(ui_text_input_t *input) {
-  if (input->textarea)
-    lv_obj_add_flag(input->textarea, LV_OBJ_FLAG_HIDDEN);
-  if (input->eye_btn)
-    lv_obj_add_flag(input->eye_btn, LV_OBJ_FLAG_HIDDEN);
-  if (input->keyboard)
-    lv_obj_add_flag(input->keyboard, LV_OBJ_FLAG_HIDDEN);
+  ui_hide(input->textarea);
+  ui_hide(input->eye_btn);
+  ui_hide(input->keyboard);
 }
 
 void ui_secure_clear_textarea(lv_obj_t *textarea) {

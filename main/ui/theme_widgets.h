@@ -48,4 +48,8 @@ lv_obj_t *theme_create_dropdown(lv_obj_t *parent, const char *options);
 lv_obj_t *theme_create_qr_container(lv_obj_t *parent, int32_t size,
                                     int32_t inner_pad);
 
+// Visibility toggles; NULL is ignored.
+void ui_show(lv_obj_t *obj);
+void ui_hide(lv_obj_t *obj);
+
 #endif // THEME_WIDGETS_H

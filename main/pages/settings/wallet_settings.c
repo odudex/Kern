@@ -289,19 +289,15 @@ void wallet_settings_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
 }
 
 void wallet_settings_page_show(void) {
-  if (s.screen)
-    lv_obj_clear_flag(s.screen, LV_OBJ_FLAG_HIDDEN);
+  ui_show(s.screen);
   // Back button is parented to the screen, not s.screen, so its visibility has
   // to be toggled alongside the page.
-  if (s.back_button)
-    lv_obj_clear_flag(s.back_button, LV_OBJ_FLAG_HIDDEN);
+  ui_show(s.back_button);
 }
 
 void wallet_settings_page_hide(void) {
-  if (s.screen)
-    lv_obj_add_flag(s.screen, LV_OBJ_FLAG_HIDDEN);
-  if (s.back_button)
-    lv_obj_add_flag(s.back_button, LV_OBJ_FLAG_HIDDEN);
+  ui_hide(s.screen);
+  ui_hide(s.back_button);
 }
 
 void wallet_settings_page_destroy(void) {

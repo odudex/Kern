@@ -149,10 +149,7 @@ void security_settings_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
   rebuild_menu();
 }
 
-void security_settings_page_show(void) {
-  if (security_menu)
-    ui_menu_show(security_menu);
-}
+void security_settings_page_show(void) { ui_menu_show(security_menu); }
 
 void security_settings_page_destroy(void) {
   session_cleanup_unregister(security_settings_page_destroy);

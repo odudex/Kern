@@ -104,8 +104,7 @@ static void word_count_selected_cb(int word_count) {
   target_word_count = (size_t)word_count;
   current_word_index = 0;
   secure_memzero(entered_numbers, sizeof(entered_numbers));
-  if (word_numbers_screen)
-    lv_obj_add_flag(word_numbers_screen, LV_OBJ_FLAG_HIDDEN);
+  ui_hide(word_numbers_screen);
   open_word_keypad(0);
 }
 
@@ -132,15 +131,9 @@ void word_numbers_input_page_create(lv_obj_t *parent, void (*return_cb)(void),
                                 word_count_selected_cb);
 }
 
-void word_numbers_input_page_show(void) {
-  if (word_numbers_screen)
-    lv_obj_clear_flag(word_numbers_screen, LV_OBJ_FLAG_HIDDEN);
-}
+void word_numbers_input_page_show(void) { ui_show(word_numbers_screen); }
 
-void word_numbers_input_page_hide(void) {
-  if (word_numbers_screen)
-    lv_obj_add_flag(word_numbers_screen, LV_OBJ_FLAG_HIDDEN);
-}
+void word_numbers_input_page_hide(void) { ui_hide(word_numbers_screen); }
 
 void word_numbers_input_page_destroy(void) {
   session_cleanup_unregister(word_numbers_input_page_destroy);

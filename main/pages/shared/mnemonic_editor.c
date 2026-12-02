@@ -236,14 +236,10 @@ static void update_word_label(int index) {
 }
 
 static void show_word_grid(void) {
-  if (s.word_grid_container)
-    lv_obj_clear_flag(s.word_grid_container, LV_OBJ_FLAG_HIDDEN);
-  if (s.grid_back_btn)
-    lv_obj_clear_flag(s.grid_back_btn, LV_OBJ_FLAG_HIDDEN);
-  if (s.load_btn)
-    lv_obj_clear_flag(s.load_btn, LV_OBJ_FLAG_HIDDEN);
-  if (s.header_container)
-    lv_obj_clear_flag(s.header_container, LV_OBJ_FLAG_HIDDEN);
+  ui_show(s.word_grid_container);
+  ui_show(s.grid_back_btn);
+  ui_show(s.load_btn);
+  ui_show(s.header_container);
   if (s.is_new_mnemonic)
     update_fingerprint_display();
   else
@@ -251,14 +247,10 @@ static void show_word_grid(void) {
 }
 
 static void hide_word_grid(void) {
-  if (s.word_grid_container)
-    lv_obj_add_flag(s.word_grid_container, LV_OBJ_FLAG_HIDDEN);
-  if (s.grid_back_btn)
-    lv_obj_add_flag(s.grid_back_btn, LV_OBJ_FLAG_HIDDEN);
-  if (s.header_container)
-    lv_obj_add_flag(s.header_container, LV_OBJ_FLAG_HIDDEN);
-  if (s.load_btn)
-    lv_obj_add_flag(s.load_btn, LV_OBJ_FLAG_HIDDEN);
+  ui_hide(s.word_grid_container);
+  ui_hide(s.grid_back_btn);
+  ui_hide(s.header_container);
+  ui_hide(s.load_btn);
 }
 
 static void return_to_word_grid(void) {
@@ -406,15 +398,12 @@ static void keyboard_callback(char key) {
 }
 
 static void create_word_select_menu(void) {
-  if (s.keyboard) {
-    ui_keyboard_hide(s.keyboard);
-  }
+  ui_keyboard_hide(s.keyboard);
   s.current_mode = MODE_WORD_SELECT;
   filter_words_by_prefix();
 
   if (s.filtered_count == 0) {
-    if (s.keyboard)
-      ui_keyboard_show(s.keyboard);
+    ui_keyboard_show(s.keyboard);
     s.current_mode = MODE_KEYBOARD_INPUT;
     return;
   }
@@ -441,8 +430,7 @@ static void word_selected_cb(void) {
     return;
 
   const char *word = s.filtered_words[selected];
-  if (s.current_menu)
-    ui_menu_hide(s.current_menu);
+  ui_menu_hide(s.current_menu);
   show_word_confirmation(word);
 }
 
@@ -664,8 +652,7 @@ void mnemonic_editor_page_create(lv_obj_t *parent, void (*return_cb)(void),
 }
 
 void mnemonic_editor_page_show(void) {
-  if (s.screen)
-    lv_obj_clear_flag(s.screen, LV_OBJ_FLAG_HIDDEN);
+  ui_show(s.screen);
 
   if (s.current_mode == MODE_WORD_GRID) {
     show_word_grid();
@@ -677,12 +664,9 @@ void mnemonic_editor_page_show(void) {
 }
 
 void mnemonic_editor_page_hide(void) {
-  if (s.screen)
-    lv_obj_add_flag(s.screen, LV_OBJ_FLAG_HIDDEN);
-  if (s.keyboard)
-    ui_keyboard_hide(s.keyboard);
-  if (s.current_menu)
-    ui_menu_hide(s.current_menu);
+  ui_hide(s.screen);
+  ui_keyboard_hide(s.keyboard);
+  ui_menu_hide(s.current_menu);
 }
 
 void mnemonic_editor_page_destroy(void) {

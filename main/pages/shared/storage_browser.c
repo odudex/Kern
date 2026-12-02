@@ -233,17 +233,13 @@ void storage_browser_create(lv_obj_t *parent,
 }
 
 void storage_browser_show(void) {
-  if (browser_screen)
-    lv_obj_clear_flag(browser_screen, LV_OBJ_FLAG_HIDDEN);
-  if (browser_menu)
-    ui_menu_show(browser_menu);
+  ui_show(browser_screen);
+  ui_menu_show(browser_menu);
 }
 
 void storage_browser_hide(void) {
-  if (browser_screen)
-    lv_obj_add_flag(browser_screen, LV_OBJ_FLAG_HIDDEN);
-  if (browser_menu)
-    ui_menu_hide(browser_menu);
+  ui_hide(browser_screen);
+  ui_menu_hide(browser_menu);
 }
 
 storage_location_t storage_browser_get_location(void) { return cfg.location; }

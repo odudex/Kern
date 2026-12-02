@@ -125,10 +125,7 @@ void key_confirmation_page_create(lv_obj_t *parent, void (*return_cb)(void),
   create_ui(fingerprint_hex);
 }
 
-void key_confirmation_page_show(void) {
-  if (key_confirmation_screen)
-    lv_obj_clear_flag(key_confirmation_screen, LV_OBJ_FLAG_HIDDEN);
-}
+void key_confirmation_page_show(void) { ui_show(key_confirmation_screen); }
 
 void key_confirmation_page_destroy(void) {
   session_cleanup_unregister(key_confirmation_page_destroy);

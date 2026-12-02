@@ -166,10 +166,7 @@ void self_test_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
   start_run();
 }
 
-void self_test_page_show(void) {
-  if (screen)
-    lv_obj_clear_flag(screen, LV_OBJ_FLAG_HIDDEN);
-}
+void self_test_page_show(void) { ui_show(screen); }
 
 void self_test_page_destroy(void) {
   session_cleanup_unregister(self_test_page_destroy);
