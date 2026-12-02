@@ -51,7 +51,8 @@ lv_obj_t *ui_create_info_button(lv_obj_t *parent, lv_event_cb_t event_cb);
 // with released set, whether the finger lifted or slid off the object. Use it
 // to follow the finger; call ui_drag_is_swipe() on the last one to decide
 // whether the drag counts.
-typedef void (*ui_drag_cb_t)(int32_t dx, int32_t dy, bool released);
+typedef void (*ui_drag_cb_t)(lv_obj_t *obj, int32_t dx, int32_t dy,
+                             bool released);
 
 // Makes obj touchable and splits its touches in two: drag_cb follows the
 // moving ones, tap_cb gets a LV_EVENT_CLICKED for the still ones. A touch that

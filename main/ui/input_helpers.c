@@ -174,7 +174,7 @@ static void touch_track_cb(lv_event_t *e) {
       dragging = true;
     }
     if (drag_cb)
-      drag_cb(dx, dy, false);
+      drag_cb(lv_event_get_current_target(e), dx, dy, false);
     break;
   }
   // The finger sliding off the object ends the drag there: the release lands
@@ -184,7 +184,7 @@ static void touch_track_cb(lv_event_t *e) {
     if (dragging) {
       dragging = false;
       if (drag_cb)
-        drag_cb(dx, dy, true);
+        drag_cb(lv_event_get_current_target(e), dx, dy, true);
     }
     break;
   default:
