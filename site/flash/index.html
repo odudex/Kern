@@ -566,6 +566,15 @@ async function doDisconnect() {
   log('Disconnected.');
 }
 
+// ── Reset ─────────────────────────────────────────────────────────────────────
+// esptool-js 0.7.0's after('hard_reset') never asserts RTS and re-sends a stale DTR that holds the boot pin low: the chip stays in download mode and its reset button lands back there. This is esptool's sequence.
+async function hardReset() {
+  await transport.setDTR(false);  // boot pin high
+  await transport.setRTS(true);   // EN low
+  await new Promise(r => setTimeout(r, 100));
+  await transport.setRTS(false);  // EN high
+}
+
 // ── Flash ───────────────────────────────────────────────────────────────────
 window.startFlash = async function () {
   if (!esploader) { log('Not connected.', 'l-err'); return; }
@@ -575,6 +584,7 @@ window.startFlash = async function () {
   connectBtn.disabled = true;
   flashBtn.disabled   = true;
   clearProgress();
+  let flashed = false;
 
   try {
     let fileArray;
@@ -645,8 +655,10 @@ window.startFlash = async function () {
 
     setProgress(100, 'Done!');
     log('Flash complete. Resetting device…', 'l-ok');
-    await esploader.after('hard_reset');
+    await hardReset();
     log('Device reset. Flash successful! ✓', 'l-ok');
+    log('If the device does not start, press its reset button or power it off and on.');
+    flashed = true;
 
   } catch (e) {
     log('Flash error: ' + e.message, 'l-err');
@@ -655,6 +667,8 @@ window.startFlash = async function () {
 
   connectBtn.disabled = false;
   flashBtn.disabled   = false;
+  // The device now runs its firmware, so the loader session is over
+  if (flashed) await doDisconnect();
 };
 </script>
 </body>
