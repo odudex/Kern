@@ -40,6 +40,7 @@ static struct {
   lv_timer_t *animation_timer;
   void (*return_callback)(void);
   char *qr_content_copy;
+  BBQrParts *pending_bbqr; // pre-encoded parts the first view takes over
   int qr_source_format;
   bool paused;
   uint16_t qr_density;
@@ -211,7 +212,12 @@ static export_view_t *prepare_view(uint16_t density) {
   export_view_t *v = calloc(1, sizeof(*v));
   if (!v)
     return NULL;
-  v->source = qr_export_create(s.qr_source_format, s.qr_content_copy, density);
+  if (s.pending_bbqr) {
+    v->source = qr_export_from_bbqr(s.pending_bbqr);
+    s.pending_bbqr = NULL;
+  } else
+    v->source =
+        qr_export_create(s.qr_source_format, s.qr_content_copy, density);
   if (!v->source)
     goto fail;
   const char *first = qr_export_frame(v->source, 0);
@@ -524,6 +530,28 @@ bool qr_viewer_page_create_with_format(lv_obj_t *parent, int qr_format,
   return true;
 }
 
+bool qr_viewer_page_create_with_bbqr_parts(lv_obj_t *parent, BBQrParts *parts,
+                                           const char *title,
+                                           void (*return_cb)(void)) {
+  if (!parent || !parts) {
+    bbqr_parts_free(parts);
+    return false;
+  }
+  qr_viewer_page_destroy();
+  session_cleanup_register(qr_viewer_page_destroy);
+  s.pending_bbqr = parts;
+  s.qr_source_format = FORMAT_BBQR;
+  s.qr_density = settings_get_qr_density();
+  s.qr_shade = settings_get_qr_shade();
+  s.qr_fps = settings_get_qr_fps();
+  s.return_callback = return_cb;
+  if (!setup_qr_viewer_ui(parent, title)) {
+    qr_viewer_page_destroy();
+    return false;
+  }
+  return true;
+}
+
 void qr_viewer_page_create(lv_obj_t *parent, const char *content,
                            const char *title, void (*return_cb)(void)) {
   if (!qr_viewer_page_create_with_format(parent, FORMAT_NONE, content, title,
@@ -586,6 +614,7 @@ void qr_viewer_page_destroy(void) {
     lv_timer_del(s.controls_timer);
   free_view(s.view);
   SECURE_FREE_STRING(s.qr_content_copy);
+  bbqr_parts_free(s.pending_bbqr);
   if (s.screen)
     lv_obj_del(s.screen);
   secure_memzero(&s, sizeof(s));
