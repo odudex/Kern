@@ -406,6 +406,15 @@ add_executable(kern_simulator
     ${BIP138_SOURCES}
 )
 
+option(SIM_SCREENSHOT_TOUR "Build the synthetic-wallet screenshot tour" OFF)
+if(SIM_SCREENSHOT_TOUR)
+    find_package(PNG REQUIRED)
+    target_sources(kern_simulator PRIVATE src/screenshot_tour.c)
+    target_compile_definitions(kern_simulator PRIVATE SIM_SCREENSHOT_TOUR=1 LV_USE_SNAPSHOT=1)
+    target_compile_definitions(lvgl PRIVATE LV_USE_SNAPSHOT=1)
+    target_link_libraries(kern_simulator PRIVATE PNG::PNG)
+endif()
+
 include(${CMAKE_CURRENT_SOURCE_DIR}/../main/core/sb_digests.cmake)
 kern_generate_sb_digests(${CMAKE_CURRENT_BINARY_DIR}/generated)
 

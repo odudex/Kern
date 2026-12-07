@@ -1,0 +1,42 @@
+name: Simulator screenshots
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  screenshot-tour:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        submodules: recursive
+        persist-credentials: false
+    - name: Install screenshot dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y cmake libsdl2-dev libmbedtls-dev zlib1g-dev libpng-dev python3-pil
+    - name: Test artifact validation
+      run: /usr/bin/python3 -m unittest discover -s simulator -p test_screenshot_tour.py
+    - name: Render and validate the four board tours
+      run: |
+        root="$RUNNER_TEMP/kern-screenshots"
+        for board in wave_35 wave_5 wave_4b crowpanel; do
+          build="$RUNNER_TEMP/kern-build-$board"
+          cmake -S simulator -B "$build" -DCMAKE_BUILD_TYPE=Debug \
+            -DSIM_BOARD="$board" -DSIM_SCREENSHOT_TOUR=ON \
+            -DFETCHCONTENT_BASE_DIR="$RUNNER_TEMP/kern-sim-deps"
+          cmake --build "$build" --target kern_simulator --parallel "$(nproc)"
+          /usr/bin/python3 simulator/screenshot_tour.py "$root" \
+            --board "$board" --simulator "$build/kern_simulator"
+        done
+        /usr/bin/python3 simulator/screenshot_tour.py "$root"
+    - name: Upload the validated screenshots
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      with:
+        name: ui-screenshots
+        path: ${{ runner.temp }}/kern-screenshots
+        if-no-files-found: error

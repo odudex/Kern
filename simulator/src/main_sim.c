@@ -36,6 +36,9 @@
 #endif
 #include <sys/stat.h>
 #include "esp_log.h"
+#ifdef SIM_SCREENSHOT_TOUR
+#include "screenshot_tour.h"
+#endif
 
 #ifndef SIM_LCD_H_RES
 #define SIM_LCD_H_RES 720
@@ -71,6 +74,9 @@ static void print_usage(const char *prog) {
     printf("  -H, --height <N>        Display height in pixels (default: %d)\n", SIM_LCD_V_RES);
     printf("  -w, --webcam [device]   Use webcam (default: /dev/video0)\n");
     printf("  -v, --verbose           Enable DEBUG-level logging\n");
+#ifdef SIM_SCREENSHOT_TOUR
+    printf("      --screenshot-tour <dir>  Render the synthetic-wallet tour; requires a fresh --data-dir\n");
+#endif
     printf("  -h, --help              Show this help\n");
 }
 
@@ -104,20 +110,37 @@ int main(int argc, char *argv[]) {
         { "webcam",   optional_argument, NULL, 'w' },
         { "verbose",  no_argument,       NULL, 'v' },
         { "help",     no_argument,       NULL, 'h' },
+#ifdef SIM_SCREENSHOT_TOUR
+        { "screenshot-tour", required_argument, NULL, 1000 },
+#endif
         { NULL, 0, NULL, 0 }
     };
+#ifdef SIM_SCREENSHOT_TOUR
+    const char *tour_path = NULL;
+    const char *data_path = NULL;
+    bool camera_input = false;
+#endif
     int sim_width = SIM_LCD_H_RES;
     int sim_height = SIM_LCD_V_RES;
     int opt;
     while ((opt = getopt_long(argc, argv, "q:Q:d:W:H:w::vh", long_opts, NULL)) != -1) {
         switch (opt) {
             case 'q':
+#ifdef SIM_SCREENSHOT_TOUR
+                camera_input = true;
+#endif
                 sim_video_set_qr_image(optarg);
                 break;
             case 'Q':
+#ifdef SIM_SCREENSHOT_TOUR
+                camera_input = true;
+#endif
                 sim_video_set_qr_dir(optarg);
                 break;
             case 'd': {
+#ifdef SIM_SCREENSHOT_TOUR
+                data_path = optarg;
+#endif
                 char nvs_path[512];
                 char flash_path[512];
                 char sdcard_path[512];
@@ -136,11 +159,19 @@ int main(int argc, char *argv[]) {
                 sim_height = atoi(optarg);
                 break;
             case 'w':
+#ifdef SIM_SCREENSHOT_TOUR
+                camera_input = true;
+#endif
                 sim_video_set_webcam(optarg);
                 break;
             case 'v':
                 esp_log_level_set("*", ESP_LOG_DEBUG);
                 break;
+#ifdef SIM_SCREENSHOT_TOUR
+            case 1000:
+                tour_path = optarg;
+                break;
+#endif
             case 'h':
                 print_usage(argv[0]);
                 return 0;
@@ -153,6 +184,12 @@ int main(int argc, char *argv[]) {
         }
     }
 
+#ifdef SIM_SCREENSHOT_TOUR
+    if (tour_path && (camera_input || !screenshot_tour_valid_dirs(data_path, tour_path))) {
+        fprintf(stderr, "Use separate empty data and output directories, without camera input\n");
+        return 1;
+    }
+#endif
     printf("Kern Simulator starting (%dx%d)\n", sim_width, sim_height);
 
     if (!crypto_init()) {
@@ -215,7 +252,10 @@ int main(int argc, char *argv[]) {
     /* -----------------------------------------------------------------------
      * Show animated Kern logo splash screen
      * --------------------------------------------------------------------- */
-    kern_logo_animated(scr);
+#ifdef SIM_SCREENSHOT_TOUR
+    if (!tour_path)
+#endif
+        kern_logo_animated(scr);
 
     /* -----------------------------------------------------------------------
      * Initialize application modules (while splash plays)
@@ -231,6 +271,11 @@ int main(int argc, char *argv[]) {
         fprintf(stderr, "PIN init failed: %s\n", esp_err_to_name(pin_ret));
         return 1;
     }
+
+#ifdef SIM_SCREENSHOT_TOUR
+    if (tour_path)
+        return screenshot_tour_run(scr, tour_path) ? 0 : 1;
+#endif
 
     /* Start inactivity monitoring (screensaver + session lock) */
     session_lock_init();

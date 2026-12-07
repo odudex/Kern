@@ -212,3 +212,28 @@ recipes already set these variables.
   simulator will round-trip on a physical Kern device.
 - PPA rotation may not match hardware exactly
 - Webcam support differs by OS (V4L2 on Linux, AVFoundation on macOS)
+
+## Screenshot tour
+
+The separate **Simulator screenshots** workflow publishes one
+`ui-screenshots` artifact with 13 frames per board: Wave 3.5, Wave 5,
+Wave 4B and CrowPanel. The tour exercises the actual LVGL pages,
+including public key export, addresses, and the top and bottom of a PSBT
+review. It uses a public test mnemonic and fictional PSBT, never signs,
+and must only be run on an isolated machine with no sensitive data.
+
+To reproduce one board on Linux, also install `libpng-dev` and
+`python3-pil`, then run from the repository root:
+
+```bash
+cmake -S simulator -B /tmp/kern-tour-wave35 -DCMAKE_BUILD_TYPE=Debug \
+  -DSIM_BOARD=wave_35 -DSIM_SCREENSHOT_TOUR=ON
+cmake --build /tmp/kern-tour-wave35 --target kern_simulator --parallel
+python3 simulator/screenshot_tour.py /tmp/kern-ui-screenshots \
+  --board wave_35 --simulator /tmp/kern-tour-wave35/kern_simulator
+```
+
+The wrapper creates fresh storage for every board and rejects a missing,
+extra, malformed, blank, wrongly sized, or duplicate frame (including
+a PSBT scroll capture identical to the top capture). This is a visual review
+artifact, not a golden-image comparison.
