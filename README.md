@@ -17,6 +17,10 @@ It signs PSBTs for single-sig, multisig and miniscript policies on both native s
 
 > **Warning:** Kern is a research and development project, built for experimentation and testnet use. It has not been audited and secure boot is not enabled by default; builds are unvetted development snapshots. Any mainnet use is entirely at your own risk. The project makes no security guarantees.
 
+## Wallet backup and recovery
+
+See the [wallet backup and recovery guide](docs/wallet-backup-recovery.md) for a testnet backup, restore, and verification walkthrough.
+
 ## Hardware
 
 Kern supports five Waveshare ESP32-P4 boards, one Elecrow CrowPanel board, and the display-less Waveshare ESP32-P4-Pico paired with a Waveshare DSI display:
