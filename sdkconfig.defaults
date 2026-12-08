@@ -81,4 +81,6 @@ CONFIG_LV_ATTRIBUTE_FAST_MEM_USE_IRAM=n
 CONFIG_LV_USE_QRCODE=y
 CONFIG_LV_BUILD_EXAMPLES=n
 CONFIG_LV_BUILD_DEMOS=n
+# libpng arrives through the LVGL adapter and is never called; its PSRAM allocator option force-links part of it.
+CONFIG_LIBPNG_PREFER_PSRAM=n
 CONFIG_IDF_EXPERIMENTAL_FEATURES=y

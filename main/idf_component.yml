@@ -4,8 +4,5 @@ dependencies:
     version: "9.5.*"
     public: true
   esp_video:
-    # Held at 2.3.x: esp_video 2.4+ requires esp_ipa 2.3, whose prebuilt v6.0+ ESP32-P4 blob
-    # is compiled with the RISC-V B extension (zba/zbb/zbs) that this core does not implement.
-    # Any board running the ISP pipeline controller then dies on an illegal sh2add instruction
-    # inside esp_ipa_pipeline_create (seen on crowpanel/SC2336).
-    version: "~2.3.0"
+    # Not 2.4 or 2.5: they require esp_ipa 2.3/2.4, whose only IDF 6.0+ ESP32-P4 blob uses the RISC-V B extension (zba/zbb/zbs) that chip revisions below v3.0 lack, so any board running the ISP pipeline controller dies on an illegal instruction (seen on crowpanel/SC2336). esp_ipa 2.5 ships a separate blob for those revisions.
+    version: "~2.6.0"
