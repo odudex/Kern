@@ -1,2 +1,2 @@
 dependencies:
-  espressif/zlib: "^1.2.13"
+  espressif/zlib: "^1.4.0"
