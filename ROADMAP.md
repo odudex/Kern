@@ -4,6 +4,8 @@ Kern is a research and development project. This list tracks what has been explo
 
 - ✅ Basic UI
 - ✅ Multi-board support
+- ✅ ESP32-P4 v3.x chip support (a `_v3` build of every board, picked by the flasher)
+- ✅ Battery support on boards with the hardware (level indicator, low-battery warning, power-off)
 - ✅ Camera video pipeline
 - ✅ Static QR codes
   - ✅ Scan
@@ -13,6 +15,7 @@ Kern is a research and development project. This list tracks what has been explo
     - ✅ UR
     - ✅ pMofN
     - ✅ BBQr
+- ✅ SD card as a second air-gapped channel (PSBT, descriptor, message, address and mnemonic files)
 - New Mnemonic
   - ✅ From dice rolls
   - ✅ From words
@@ -37,6 +40,7 @@ Kern is a research and development project. This list tracks what has been explo
   - ✅ Testnet
 - ✅ Account (any BIP44/49/84/86 account 0–100, no per-session selection required)
 - ✅ BIP85 deterministic entropy
+- ✅ Public key export (xpub with key origin for any script type and account, BIP48 multisig cosigner keys; QR code or SD card)
 - Policy types
   - ✅ Single-sig (BIP44/49/84/86 whitelist; no policy setting required)
   - ✅ Multisig (session-loaded or registered descriptors)
@@ -46,14 +50,17 @@ Kern is a research and development project. This list tracks what has been explo
   - ✅ Exporting
   - ✅ Saving
   - ✅ Encrypting/Decrypting
-  - ✅ Persistent registration with encrypted descriptor backups on flash or SD card, using the public keys inside the descriptor as keys (BIP138)
+  - ✅ BIP138 encrypted descriptor backups: persistent registration on flash or SD card, encrypted to the public keys inside the descriptor
 - Script type
   - ✅ Legacy
   - ✅ Native Segwit (P2WPKH, BIP84)
   - ✅ Nested Segwit (P2SH-P2WPKH, BIP49)
   - ✅ Taproot (P2TR, BIP86)
+- ✅ PSBT signing (v0 and v2, over QR codes or SD card) with a review screen: flow diagram, fee warning, change and self-transfer detection
 - ✅ Message signing (BIP137 and PSBT-based BIP322)
 - ✅ Address exploration and verification (scan to verify)
+- ✅ Watch-only mode (descriptors loaded without a key)
+- 🚧 BIP377 coordinator requests over QR codes: get keys, register descriptors, verify addresses and sign (work in progress)
 
 - Security
   - ✅ KEF encryption
@@ -61,14 +68,18 @@ Kern is a research and development project. This list tracks what has been explo
   - ✅ SD card air-gapped updates with signature verification
   - ✅ Encrypted NVS storage (eFuse-derived keys)
   - ✅ Session lock with auto-timeout
-  - ❌ OTP based secure boot
-  - ❌ Flash/RAM encryption
+  - ✅ Secrets kept in internal RAM and wiped from memory on release
+  - ✅ Entropy hardening (auxiliary pool fed by touch timing and camera noise; quality checks on dice and camera entropy)
+  - ✅ Radio co-processor (ESP32-C6) held in reset on every board; the ESP32-P4-Pico target has none
+  - ✅ Signed releases (three release keys allowing two rotations, a frozen bootloader signed by all three, GPG-signed checksums)
+  - ✅ OTP based secure boot (enabled from Settings; chip revisions below v3 only)
+  - ✅ Anti-rollback (firmware below the device's security version is refused)
+  - ❌ Flash/RAM encryption (dropped, see the [security plan](docs/security-plan.md#phase-5-flash-encryption-dropped))
   - ❌ Option to disable USB-serial and JTAG
 
 - Easy Installer
   - ✅ Flasher
-  - ❌ Secure boot activation
-  - ❌ Flash/RAM encryption activation
+  - ✅ Flashing devices with secure boot enabled
 
 - Reliability
   - ✅ Simulator (desktop, with webcam QR scanning)
