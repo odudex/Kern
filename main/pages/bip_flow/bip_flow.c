@@ -29,7 +29,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <wally_address.h>
 #include <wally_bip32.h>
 #include <wally_core.h>
 #include <wally_descriptor.h>
@@ -237,10 +236,10 @@ static void handle_get_info(void) {
     show_error_response(BIP377_RESPONSE_ERROR_INTERNAL, "Storage failed");
     return;
   }
-  // Coin 1' covers testnet and signet; no regtest, Kern only encodes tb
-  // addresses
-  info->networks =
-      BIP377_NETWORK_MAINNET | BIP377_NETWORK_TESTNET | BIP377_NETWORK_SIGNET;
+  // Coin 1' covers testnet, signet and regtest: on testnet, an address the
+  // request gives on regtest is shown on regtest
+  info->networks = BIP377_NETWORK_MAINNET | BIP377_NETWORK_TESTNET |
+                   BIP377_NETWORK_SIGNET | BIP377_NETWORK_REGTEST;
   info->max_message = BIP_FLOW_MAX_MESSAGE;
   info->max_alias = REGISTRY_ID_MAX_LEN - 1;
   if (info->state == BIP377_STATE_READY) {
@@ -695,22 +694,25 @@ static bool address_from_entry_path(const registry_entry_t *entry,
                                      out) == WALLY_OK;
 }
 
-// 0 when `given` pays the script of `derived` on the wallet network, else the
-// error to answer: Kern signs for the other network on another setting and
-// never for regtest
+// 0 when `given` pays the script of `derived` on the wallet network, regtest
+// included on testnet, else the error to answer: Kern signs for the other
+// network on another setting
 static uint8_t address_error(const char *given, const char *derived) {
   bool testnet = wallet_is_testnet();
   uint8_t given_script[ADDRESS_MATCH_SPK_MAX];
   uint8_t derived_script[ADDRESS_MATCH_SPK_MAX];
   size_t given_len = 0;
   size_t derived_len = 0;
-  if (!address_match_decode(given, testnet, given_script, sizeof(given_script),
-                            &given_len))
+  bool readable =
+      address_match_decode(given, testnet, given_script, sizeof(given_script),
+                           &given_len) ||
+      (testnet && address_match_decode_regtest(
+                      given, given_script, sizeof(given_script), &given_len));
+  if (!readable)
     return address_match_decode(given, !testnet, given_script,
                                 sizeof(given_script), &given_len) ||
-                   wally_addr_segwit_to_bytes(given, "bcrt", 0, given_script,
-                                              sizeof(given_script),
-                                              &given_len) == WALLY_OK
+                   address_match_decode_regtest(
+                       given, given_script, sizeof(given_script), &given_len)
                ? BIP377_RESPONSE_ERROR_NETWORK_MISMATCH
                : BIP377_RESPONSE_ERROR_ADDRESS_MISMATCH;
   bool same = address_match_decode(derived, testnet, derived_script,
@@ -909,6 +911,20 @@ static void verify_descriptor_address(const bip377_verify_address *req) {
                             ? "Address is for another network"
                             : "Address mismatch");
     return;
+  }
+  // A regtest address given on testnet is shown on regtest
+  uint8_t script[ADDRESS_MATCH_SPK_MAX];
+  size_t script_len = 0;
+  if (req->address && address_match_decode_regtest(
+                          req->address, script, sizeof(script), &script_len)) {
+    char *regtest = NULL;
+    bool ok = address_match_regtest_alloc(address, &regtest);
+    free(address);
+    if (!ok) {
+      show_error_response(BIP377_RESPONSE_ERROR_INTERNAL, "Address failed");
+      return;
+    }
+    address = regtest;
   }
   char caption[sizeof(pending_verify_caption)];
   descriptor_address_caption(entry, &req->derivation_path, caption,
