@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.0.23] - 2026-12-10
+
+### Added
+- Tapping the address shown beside its QR code cycles it through 4-character blocks, 6-character blocks and the plain address
+- A security policy (`SECURITY.md`) and, in the README, the steps to verify a release
+- CI checks the frozen bootloaders against the release keys and their freeze commit, and runs the ASan/UBSan host tests and the simulator lifecycle tests. Its actions are pinned by commit SHA and the IDF image by digest, kept current by Dependabot, and `CODEOWNERS` covers the paths that decide what firmware ships
+
+### Changed
+- Owned outputs are recognised up to address index 1000, up from 200: Bitcoin Core's default keypool look-ahead, so a wallet restored there still finds the output
+- The signed PSBT is trimmed in place when its QR export is chosen; signing no longer clones and encodes it
+- Animated QR exports drop their playback controls, which crowded the page, and get a larger Done button
+- Scanning does less work per frame: the preview pass is skipped while a frame is already waiting, luma is extracted a word at a time, and the preview is converted in one pass while the camera settings are open
+- Pages that hold secrets (PIN, mnemonic QR and editor, manual input, KEF encrypt and decrypt, QR viewer, entropy capture) keep their state in one struct that is wiped when the page is destroyed, and the KEF key confirmation compares in constant time
+- Internal structure: a page stack replaces the per-page return callbacks in Home and its sub-pages and frees the hidden login page, `psbt.c` is split into audit, classify and sign, `main/qr/` is UI-free, shared board bring-up lives in `bsp_common`, board metadata comes from one `boards.json`, and sixteen unreferenced functions are gone
+- The enclosures moved to the P4Enclosures repository
+- Simulator: `--qr-dir` shows the next image every 12 frames while streaming, and the crowpanel PMIC reports telemetry without a software power-off
+- Updated libwally (transactions in a PSBT may not carry trailing data, output taproot trees must be complete, outputs above 21 million BTC are rejected), cUR (decoder, fountain and CBOR hardening, buffers wiped before freeing, license notice embedded), k_quirc (faster decoding, ECI fixes) and the managed components (esp_video 2.6.0, zlib 1.4)
+
+### Fixed
+- A BIP322 request could be signed as a transaction, without its message being shown: detection also required version 0, no locktime, sequence 0 and one input, which the full format may set, and found nothing in a v2 PSBT. Requests are now told apart by the BIP322 rules alone, and unsupported forms are refused
+- A taproot input whose key path was already signed got no script-path signature. Key-path signing now uses only the key the input's merkle root tweaks to the output key, so an input with wrong taproot fields is reported as unsigned instead of having its signature dropped afterwards
+- The trimmed signed PSBT QR could not always be finalized on its own. It now keeps the previous transaction of an input with no witness_utxo, leaf scripts under a script-path signature, and key origins beside a key hash
+- Sankey diagram: with more than 16 inputs or outputs, or sides of unequal height, the flows did not meet the central block on tall screens such as wave_5. It also renders faster
+- New mnemonic: the editor offers only checksum-valid last words (an existing mnemonic stays unrestricted, since the mistyped word may be another one), and OK stays disabled on the last word while more words match than the menu lists. Back from the editor in From Words left it covering the menu, and a loaded key left the words in the editor and typing pages until the next session cleanup
+- Web flasher: the device stayed in download mode after flashing, and its reset button returned it there. It is now reset into its firmware and the session is closed
+
 ## [0.0.22] - 2026-11-17
 
 ### Added
