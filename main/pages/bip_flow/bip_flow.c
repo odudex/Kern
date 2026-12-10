@@ -5,6 +5,7 @@
 #include "../../core/key.h"
 #include "../../core/psbt.h"
 #include "../../core/registry.h"
+#include "../../core/settings.h"
 #include "../../core/storage.h"
 #include "../../core/wallet.h"
 #include "../../project.h"
@@ -143,8 +144,8 @@ static void show_response_sized(bip377_response *response,
   }
 
   bool shown = qr_viewer_page_create_with_binary(
-      ctx.parent, encoded, encoded_len, true, density_divisor, "Response QR",
-      done_cb);
+      ctx.parent, encoded, encoded_len, !settings_get_response_compression(),
+      density_divisor, "Response QR", done_cb);
   free(encoded);
   if (!shown) {
     bip_flow_cleanup();
