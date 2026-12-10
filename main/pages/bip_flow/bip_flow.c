@@ -147,7 +147,9 @@ static void show_response_sized(bip377_response *response,
   }
 
   BBQrParts *parts =
-      bbqr_encode_hex(encoded, encoded_len, BBQR_TYPE_BINARY, max_chars);
+      settings_get_response_compression()
+          ? bbqr_encode(encoded, encoded_len, BBQR_TYPE_BINARY, max_chars)
+          : bbqr_encode_hex(encoded, encoded_len, BBQR_TYPE_BINARY, max_chars);
   free(encoded);
   if (!parts) {
     cleanup_request();

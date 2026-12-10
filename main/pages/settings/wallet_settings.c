@@ -40,6 +40,10 @@ static const char *EXPECTED_OWNED_HELP =
     "re-derived from the keypath. The device trusts the PSBT's keypath "
     "claim without cryptographic verification -- risky if your coordinator "
     "is compromised. Default off -- safer.";
+static const char *COMPRESSION_HELP =
+    "Compress the response QR codes shown to a coordinator, so they take "
+    "fewer frames. Turn off for a coordinator that cannot read compressed "
+    "BBQr. Default on.";
 
 static struct {
   lv_obj_t *screen;
@@ -137,6 +141,11 @@ static void expected_owned_signing_cb(lv_event_t *e) {
 static void partial_signing_cb(lv_event_t *e) {
   lv_obj_t *target = lv_event_get_target(e);
   settings_set_partial_signing(lv_obj_has_state(target, LV_STATE_CHECKED));
+}
+
+static void response_compression_cb(lv_event_t *e) {
+  lv_obj_t *target = lv_event_get_target(e);
+  settings_set_response_compression(lv_obj_has_state(target, LV_STATE_CHECKED));
 }
 
 static void refresh_fingerprint_display(void) {
@@ -283,6 +292,10 @@ void wallet_settings_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
       content, "Expected-owned signing", settings_get_expected_owned_signing(),
       expected_owned_signing_cb, "Expected-owned signing",
       EXPECTED_OWNED_HELP));
+
+  distribute_item(settings_row_toggle(
+      content, "Compress responses", settings_get_response_compression(),
+      response_compression_cb, "Compress responses", COMPRESSION_HELP));
 
   // Back button (on parent for absolute positioning)
   s.back_button = ui_create_back_button(parent, back_btn_cb);
