@@ -150,6 +150,7 @@ just sim-clean          # Remove simulator build artifacts
 just sim-reset          # Wipe simulator data (factory reset)
 just sim-qr IMG         # Run with a QR image
 just sim-no-cam         # Run without camera
+just sim-screenshots    # Render UI screenshots into site/screens
 ```
 
 Switching simulator boards also requires `just sim-clean` first. See [simulator/README.md](simulator/README.md) for details.
