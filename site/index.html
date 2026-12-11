@@ -175,6 +175,54 @@
     ol.steps li strong { font-size: 0.95rem; }
     ol.steps li p { color: var(--muted); font-size: 0.875rem; margin-top: 0.2rem; }
 
+    /* ── Screenshots ───────────────────────────────────────────────────── */
+    [hidden] { display: none !important; }
+    .feature {
+      display: grid; gap: 2.5rem; align-items: center;
+      grid-template-columns: 1fr auto;
+    }
+    .feature p.sub { margin-bottom: 1.25rem; }
+    .feature ul { list-style: none; display: grid; gap: 0.55rem; margin-bottom: 1.25rem; }
+    .feature li {
+      color: var(--muted); font-size: 0.9rem;
+      padding-left: 1.4rem; position: relative;
+    }
+    /* The dots repeat the colours of the flow diagram in the screenshot. */
+    .feature li::before {
+      content: ''; position: absolute; left: 0; top: 0.5em;
+      width: 0.6rem; height: 0.6rem; border-radius: 2px; background: var(--dot);
+    }
+    .feature li strong { color: var(--text); font-weight: 600; }
+    .feature img { width: 300px; box-shadow: 0 0 70px rgba(249,115,22,0.14); }
+    figure { text-align: center; }
+    figure img, .shots img {
+      display: block; max-width: 100%; height: auto; margin: 0 auto;
+      border: 1px solid var(--border); border-radius: 8px; background: #000;
+    }
+    figcaption { color: var(--muted); font-size: 0.8rem; margin-top: 0.6rem; }
+    @media (max-width: 680px) { .feature { grid-template-columns: 1fr; } }
+
+    .tabs { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 1.25rem; }
+    .tabs button {
+      font: inherit; font-size: 0.85rem; padding: 0.4rem 0.9rem; cursor: pointer;
+      border: 1px solid var(--border); border-radius: 6px;
+      background: var(--surface); color: var(--muted);
+    }
+    .tabs button[aria-pressed="true"] { border-color: var(--accent); color: var(--text); }
+    .shots {
+      display: grid; gap: 1rem; align-items: start;
+      grid-template-columns: repeat(auto-fill, minmax(min(var(--col), calc(50% - 0.5rem)), 1fr));
+    }
+    .shots a { color: var(--muted); font-size: 0.8rem; text-align: center; }
+    .shots a:hover { color: var(--text); text-decoration: none; }
+    .shots img { width: 100%; margin-bottom: 0.35rem; }
+    dialog {
+      margin: auto; padding: 0; border: none; background: none;
+      max-width: 96vw; max-height: 96vh; cursor: zoom-out;
+    }
+    dialog::backdrop { background: rgba(0,0,0,0.88); }
+    dialog img { max-width: 94vw; max-height: 86vh; }
+
     /* ── Footer ────────────────────────────────────────────────────────── */
     footer {
       border-top: 1px solid var(--border); padding: 2.5rem 0;
@@ -196,6 +244,7 @@
       <a href="#about" class="hide-sm">About</a>
       <a href="#hardware" class="hide-sm">Hardware</a>
       <a href="#start" class="hide-sm">Get started</a>
+      <a href="#screens" class="hide-sm" data-screens hidden>Screenshots</a>
       <a href="./flash/">Flasher</a>
       <a href="https://t.me/kern_custody" target="_blank" rel="noopener">Telegram</a>
       <a href="https://github.com/odudex/Kern" target="_blank" rel="noopener">GitHub</a>
@@ -230,6 +279,31 @@
     no security guarantees.
   </div>
 </div>
+
+<section id="review">
+  <div class="wrap feature">
+    <div>
+      <h2>Review before you sign</h2>
+      <p class="sub">Before the key is used, every transaction is drawn as a flow from inputs to outputs and listed in full.</p>
+      <ul>
+        <li style="--dot:#fff"><strong>Inputs</strong>: the total being spent and the wallet it comes from.</li>
+        <li style="--dot:#0ff"><strong>Self-transfers</strong>: payments to your own addresses, verified on the device.</li>
+        <li style="--dot:#0f0"><strong>Change</strong>: verified change returning to the spending wallet, as one total.</li>
+        <li style="--dot:#f60"><strong>Spending</strong>: every external output, with its full address and amount.</li>
+        <li style="--dot:#f00"><strong>Fee</strong>: the amount and its share of the inputs.</li>
+      </ul>
+      <a href="#screens" data-screens hidden>All screenshots →</a>
+    </div>
+    <figure>
+      <a href="./screens/wave_5/psbt-review.png">
+        <img src="./screens/wave_5/psbt-review.png" width="720" height="1280"
+             alt="Transaction review screen: a flow diagram of three inputs into a self-transfer, change, two spends and the fee, then the amounts and addresses, and the Back and Sign buttons"
+             onerror="this.closest('section').hidden = true">
+      </a>
+      <figcaption>A testnet transaction on the 5″ board,<br>rendered by the desktop simulator.</figcaption>
+    </figure>
+  </div>
+</section>
 
 <section id="about">
   <div class="wrap">
@@ -343,6 +417,15 @@
   </div>
 </section>
 
+<section id="screens" data-screens hidden>
+  <div class="wrap">
+    <h2>Screenshots</h2>
+    <p class="sub">The main pages on four display shapes, rendered by the desktop simulator from the latest development build, with a public test mnemonic on testnet. Click one to enlarge; ← and → step through them.</p>
+    <div class="tabs"></div>
+    <div class="shots"></div>
+  </div>
+</section>
+
 <section id="docs">
   <div class="wrap">
     <h2>Documentation</h2>
@@ -409,6 +492,56 @@
     <p style="margin-top:0.6rem">Kern is free and open-source research software.</p>
   </div>
 </footer>
+
+<dialog id="viewer"><figure><img alt=""><figcaption></figcaption></figure></dialog>
+
+<script>
+  // scripts/screenshots.sh renders the screenshots and lists them in this manifest. Without it the gallery stays hidden.
+  fetch('./screens/index.json').then(r => r.json()).then(boards => {
+    const tabs = document.querySelector('.tabs'), grid = document.querySelector('.shots');
+    const viewer = document.getElementById('viewer');
+    const title = page => page.replace(/-/g, ' ').replace(/psbt|xpub/, s => s.toUpperCase()).replace(/^./, c => c.toUpperCase());
+    let links = [], current = 0;
+
+    function view(i) {
+      current = (i + links.length) % links.length;
+      viewer.querySelector('img').src = links[current].href;
+      viewer.querySelector('figcaption').textContent = links[current].textContent;
+    }
+
+    function pick(board) {
+      const { width, height, pages } = boards[board];
+      for (const tab of tabs.children) tab.setAttribute('aria-pressed', tab.value === board);
+      grid.style.setProperty('--col', Math.max(140, Math.min(280, Math.round(200 * width / height))) + 'px');
+      links = pages.map((page, i) => {
+        const a = document.createElement('a'), img = new Image(width, height);
+        a.href = `./screens/${board}/${page}.png`;
+        img.loading = 'lazy';
+        img.alt = '';
+        img.src = a.href;
+        a.append(img, title(page));
+        a.onclick = e => { e.preventDefault(); view(i); viewer.showModal(); };
+        return a;
+      });
+      grid.replaceChildren(...links);
+    }
+
+    for (const [board, { width, height }] of Object.entries(boards)) {
+      const tab = document.createElement('button');
+      tab.value = board;
+      tab.textContent = `${board} · ${width}×${height}`;
+      tab.onclick = () => pick(board);
+      tabs.append(tab);
+    }
+    viewer.onclick = () => viewer.close();
+    viewer.onkeydown = e => {
+      if (e.key === 'ArrowRight') view(current + 1);
+      if (e.key === 'ArrowLeft') view(current - 1);
+    };
+    pick(Object.keys(boards)[0]);
+    for (const el of document.querySelectorAll('[data-screens]')) el.hidden = false;
+  }).catch(() => {});
+</script>
 
 </body>
 </html>
