@@ -157,6 +157,7 @@ clean:
 # deploy-site job in .github/workflows/test-all-builds.yml does, so what you see
 # on localhost is what gets deployed. Boards you have not built are simply
 # absent: the flasher still renders, but its CI-build mode cannot fetch them.
+# The screenshots on the landing page appear once `just sim-screenshots` has rendered them.
 # Serve on localhost only -- Web Serial needs a secure context, which
 # http://localhost provides but a LAN IP does not.
 # Serve the landing page + web flasher locally, as GitHub Pages does
