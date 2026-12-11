@@ -64,6 +64,7 @@
  *==================*/
 
 #define LV_USE_QRCODE 1
+#define LV_USE_LODEPNG 1 /* PNG encoder of src/screenshots.c */
 
 /*====================
  * DEMOS AND EXAMPLES

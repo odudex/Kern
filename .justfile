@@ -219,6 +219,10 @@ sim-reset:
 sim-qr IMAGE board="wave_4b": (sim-build board)
     SDL_VIDEODRIVER=x11 SDL_RENDER_DRIVER=software ./simulator/build/kern_simulator --qr-image {{IMAGE}}
 
+# Render UI screenshots of four board shapes into site/screens
+sim-screenshots:
+    scripts/screenshots.sh
+
 # Build simulator with webcam support (V4L2)
 sim-build-webcam board="wave_4b": (_check_board board)
     cd simulator && cmake -B build -S . -DCMAKE_BUILD_TYPE=Debug -DSIM_WEBCAM=ON \
