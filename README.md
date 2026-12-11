@@ -15,6 +15,12 @@ The goal is to raise the bar for what a self-custody signer can be: in reliabili
 
 It signs PSBTs for single-sig, multisig and miniscript policies on both native segwit and taproot, built on [libwally](https://github.com/ElementsProject/libwally-core/), the same core library used by Blockstream Jade.
 
+<p align="center">
+  <a href="https://odudex.github.io/Kern/#screens"><img src="https://odudex.github.io/Kern/screens/wave_5/psbt-review.png" alt="Transaction review on the 5-inch board: a flow diagram from inputs to outputs, then the self-transfer, change, spends and fee" width="300"></a>
+  <br>
+  <sub>A testnet transaction under review, rendered by the simulator from the current <code>master</code>. <a href="https://odudex.github.io/Kern/#screens">More screenshots</a></sub>
+</p>
+
 > **Warning:** Kern is a research and development project, built for experimentation and testnet use. It has not been audited and secure boot is not enabled by default; builds are unvetted development snapshots. Any mainnet use is entirely at your own risk. The project makes no security guarantees.
 
 ## Hardware
