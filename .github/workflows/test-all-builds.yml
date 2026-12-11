@@ -81,8 +81,27 @@ jobs:
         . $IDF_PATH/export.sh
         ./scripts/check_bootloaders.sh --drift
 
+  # UI screenshots of four board shapes, rendered offscreen by the simulator. Every run uploads them for review; from master they are published with the site, under screens/<board>/<page>.png.
+  screenshots:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout repo
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        submodules: 'recursive'
+    - name: Install simulator dependencies
+      run: sudo apt-get update && sudo apt-get install -y cmake libsdl2-dev libmbedtls-dev zlib1g-dev
+    - name: Render screenshots
+      run: scripts/screenshots.sh
+    - name: Upload screenshots
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ui-screenshots
+        path: site/screens/
+        if-no-files-found: error
+
   package-site:
-    needs: [build]
+    needs: [build, screenshots]
     runs-on: ubuntu-latest
     if: github.ref == 'refs/heads/master' && github.event_name == 'push'
     outputs:
@@ -102,6 +121,11 @@ jobs:
         done
     - name: Stage branding assets
       run: cp -r branding site/branding
+    - name: Download screenshots
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: ui-screenshots
+        path: site/screens
     - name: Upload Pages artifact
       uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
       with:
