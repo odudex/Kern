@@ -314,6 +314,10 @@ sha256sum --ignore-missing -c SHA256SUMS
 
 A device already running signed firmware updates without any computer: copy `firmware-signed.bin` from the zip (the `_v3` zip on v3.x chips) onto a SD card, insert it, and go to **Settings → Firmware Update**. The device verifies the signature and the chip revision before installing and keeps the previous firmware as an automatic fallback.
 
+## Documentation
+
+- [Wallet backup and recovery](docs/wallet-backup-recovery.md): back up, restore and verify a testnet mnemonic and wallet descriptor.
+
 ## Community
 
 Development chat, testing reports and questions happen in the Telegram group: [t.me/kern_custody](https://t.me/kern_custody).
