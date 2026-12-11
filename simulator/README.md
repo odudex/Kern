@@ -186,7 +186,7 @@ cmake -B build -S . -DSIM_LCD_H_RES=480 -DSIM_LCD_V_RES=480
 
 ## Screenshots
 
-`just sim-screenshots` renders the main pages to PNG files in `site/screens/<board>/<page>.png` for a small, a tall, a square and a landscape board (`wave_35`, `wave_5`, `wave_4b`, `crowpanel`). One simulator build renders them all offscreen, with no window; set `BOARDS` to pick others. CI runs the same script (`scripts/screenshots.sh`), uploads the result as the `ui-screenshots` artifact and, from master, publishes it with the site under `screens/`.
+`just sim-screenshots` renders the main pages to PNG files in `site/screens/<board>/<page>.png` for a square, a small, a tall and a landscape board (`wave_4b`, `wave_35`, `wave_5`, `crowpanel`), and lists them in `site/screens/index.json`. One simulator build renders them all offscreen, with no window; set `BOARDS` to pick others. CI runs the same script (`scripts/screenshots.sh`), uploads the result as the `ui-screenshots` artifact and, from master, publishes it with the site under `screens/`.
 
 The pages are listed in `main()` of `src/screenshots.c`; one with the usual create/show/destroy functions takes a single `PAGE(...)` line. `psbt-review-end.png` exists only on boards where the review scrolls. The wallet is the public BIP39 test mnemonic on testnet, the transaction is invented, and the tool runs on a throwaway data directory, never on `sim_data`.
 

@@ -1,4 +1,4 @@
-/* Renders the main pages to PNG files, for UI review and the site. Run by scripts/screenshots.sh once per board. Uses a public BIP39 test mnemonic on testnet and an invented PSBT, and signs nothing. */
+/* Renders the main pages to PNG files, for UI review and the site, and lists them in index.json. Run by scripts/screenshots.sh once per board. Uses a public BIP39 test mnemonic on testnet and an invented PSBT, and signs nothing. */
 
 #include "core/crypto_init.h"
 #include "core/key.h"
@@ -55,6 +55,8 @@
   } while (0)
 
 static const char *out_dir;
+static FILE *manifest;
+static int frames;
 
 static void noop(void) {}
 
@@ -96,6 +98,7 @@ static void capture(const char *name) {
   FILE *file = fopen(path, "wb");
   CHECK(file && lodepng_encode24(&png, &png_len, rgb, w, h) == 0);
   CHECK(fwrite(png, 1, png_len, file) == png_len && fclose(file) == 0);
+  fprintf(manifest, "%s\"%s\"", frames++ ? "," : "", name);
   lv_free(png);
   free(rgb);
 }
@@ -233,6 +236,11 @@ int main(int argc, char *argv[]) {
   set_data_dir(sim_flash_set_data_dir, argv[5], "spiffs");
   set_data_dir(sim_sdcard_set_data_dir, argv[5], "sdcard");
   out_dir = argv[6];
+  char path[1024];
+  snprintf(path, sizeof(path), "%s/index.json", out_dir);
+  manifest = fopen(path, "w");
+  CHECK(manifest);
+  fprintf(manifest, "{\"width\":%d,\"height\":%d,\"pages\":[", width, height);
 
   CHECK(crypto_init());
   CHECK(storage_init() == ESP_OK);
@@ -297,5 +305,6 @@ int main(int argc, char *argv[]) {
     lv_obj_scroll_by(review, 0, -lv_obj_get_scroll_bottom(review), LV_ANIM_OFF);
     capture("psbt-review-end");
   }
+  CHECK(fputs("]}\n", manifest) >= 0 && fclose(manifest) == 0);
   return 0;
 }
