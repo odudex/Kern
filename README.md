@@ -17,10 +17,6 @@ It signs PSBTs for single-sig, multisig and miniscript policies on both native s
 
 > **Warning:** Kern is a research and development project, built for experimentation and testnet use. It has not been audited and secure boot is not enabled by default; builds are unvetted development snapshots. Any mainnet use is entirely at your own risk. The project makes no security guarantees.
 
-## Wallet backup and recovery
-
-See the [wallet backup and recovery guide](docs/wallet-backup-recovery.md) for a testnet backup, restore, and verification walkthrough.
-
 ## Hardware
 
 Kern supports five Waveshare ESP32-P4 boards, one Elecrow CrowPanel board, and the display-less Waveshare ESP32-P4-Pico paired with a Waveshare DSI display:
@@ -317,6 +313,10 @@ sha256sum --ignore-missing -c SHA256SUMS
 ### Updating via SD card
 
 A device already running signed firmware updates without any computer: copy `firmware-signed.bin` from the zip (the `_v3` zip on v3.x chips) onto a SD card, insert it, and go to **Settings → Firmware Update**. The device verifies the signature and the chip revision before installing and keeps the previous firmware as an automatic fallback.
+
+## Documentation
+
+- [Wallet backup and recovery](docs/wallet-backup-recovery.md): back up, restore and verify a testnet mnemonic and wallet descriptor.
 
 ## Community
 
