@@ -5,6 +5,7 @@
 #include "../../utils/session_cleanup.h"
 #include "bip85.h"
 #include <lvgl.h>
+#include <stdint.h>
 #include <string.h>
 
 static struct {
@@ -15,8 +16,8 @@ static struct {
 
 static void bip85_nav_create(lv_obj_t *parent, void (*return_cb)(void),
                              void *arg) {
-  (void)arg;
-  bip85_page_create(parent, return_cb, ui_nav_pop_to_root);
+  bip85_mode_t mode = (bip85_mode_t)(uintptr_t)arg;
+  bip85_page_create(parent, mode, return_cb, ui_nav_pop_to_root);
 }
 
 static const ui_page_ops_t bip85_ops = {
@@ -26,7 +27,13 @@ static const ui_page_ops_t bip85_ops = {
     .destroy = bip85_page_destroy,
 };
 
-static void bip85_cb(void) { ui_nav_push(&bip85_ops, NULL); }
+static void bip85_bip39_cb(void) {
+  ui_nav_push(&bip85_ops, (void *)(uintptr_t)BIP85_MODE_BIP39);
+}
+
+static void bip85_pwd_cb(void) {
+  ui_nav_push(&bip85_ops, (void *)(uintptr_t)BIP85_MODE_BASE64_PWD);
+}
 
 static void back_cb(void) {
   void (*callback)(void) = s.return_callback;
@@ -50,7 +57,8 @@ void advanced_tools_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
     return;
   }
 
-  ui_menu_add_entry(s.menu, "Derive BIP85>BIP39", bip85_cb);
+  ui_menu_add_entry(s.menu, "BIP85 > BIP39", bip85_bip39_cb);
+  ui_menu_add_entry(s.menu, "BIP85 > Base64 PWD", bip85_pwd_cb);
   ui_menu_show(s.menu);
 }
 

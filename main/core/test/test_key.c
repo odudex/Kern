@@ -515,6 +515,86 @@ static void test_bip85_vectors(void) {
   bip32_key_free(master);
 }
 
+/* BIP-85 Base64 password application (707764'), official master key vectors. */
+static void test_bip85_base64_password_vectors(void) {
+  static const char *xprv =
+      "xprv9s21ZrQH143K2LBWUUQRFXhucrQqBpKdRRxNVq2zBqsx8HVqFk2uYo8kmbaLLHRdqtQp"
+      "Um98uKfu3vca1LqdGhUtyoFnCNkfmXRyPXLjbKb";
+  static const struct {
+    uint32_t len;
+    const char *password;
+  } vectors[] = {
+      {20, "RrH7uVI0XlpddCbiuYV+"},
+      {21, "dKLoepugzdVJvdL56ogNV"},
+      {24, "vtV6sdNQTKpuefUMOHOKwUp1"},
+      {86, "CWjr5L/WrSdDTlCK4oOq01Gz6jCmx3feszswVa9Yg+TiecCLZk+DOiTJM/"
+           "CnNcPFkHZka7suxM0D53RpP0eNRw"},
+  };
+  struct ext_key *master = NULL;
+  if (bip32_key_from_base58_alloc(xprv, &master) != WALLY_OK) {
+    check("BIP-85 password master key parses", false);
+    return;
+  }
+
+  char pwd[KEY_BIP85_PWD_MAX_LEN + 1];
+  for (size_t i = 0; i < sizeof(vectors) / sizeof(vectors[0]); i++) {
+    char name[48];
+    snprintf(name, sizeof(name), "BIP-85 Base64 pwd len %u, index 0",
+             (unsigned)vectors[i].len);
+    check(name, key_bip85_base64_password(master, vectors[i].len, 0, pwd,
+                                          sizeof(pwd)) &&
+                    strlen(pwd) == vectors[i].len &&
+                    strcmp(pwd, vectors[i].password) == 0);
+  }
+
+  check("BIP-85 Base64 pwd index 1 differs from index 0",
+        key_bip85_base64_password(master, 20, 1, pwd, sizeof(pwd)) &&
+            strlen(pwd) == 20 && strcmp(pwd, vectors[0].password) != 0);
+  check("BIP-85 Base64 pwd accepts max valid index",
+        key_bip85_base64_password(master, 20, BIP32_INITIAL_HARDENED_CHILD - 1,
+                                  pwd, sizeof(pwd)) &&
+            strlen(pwd) == 20);
+
+  /* Invalid arguments must fail and leave output empty. */
+  strcpy(pwd, "stale");
+  check("BIP-85 Base64 pwd rejects length 19",
+        !key_bip85_base64_password(master, 19, 0, pwd, sizeof(pwd)) &&
+            pwd[0] == '\0');
+  strcpy(pwd, "stale");
+  check("BIP-85 Base64 pwd rejects length 87",
+        !key_bip85_base64_password(master, 87, 0, pwd, sizeof(pwd)) &&
+            pwd[0] == '\0');
+  strcpy(pwd, "stale");
+  check("BIP-85 Base64 pwd rejects hardened index",
+        !key_bip85_base64_password(master, 20, BIP32_INITIAL_HARDENED_CHILD,
+                                   pwd, sizeof(pwd)) &&
+            pwd[0] == '\0');
+  strcpy(pwd, "stale");
+  check("BIP-85 Base64 pwd rejects undersized buffer",
+        !key_bip85_base64_password(master, 20, 0, pwd, 20) && pwd[0] == '\0');
+  check("BIP-85 Base64 pwd rejects NULL master/output",
+        !key_bip85_base64_password(NULL, 20, 0, pwd, sizeof(pwd)) &&
+            !key_bip85_base64_password(master, 20, 0, NULL, sizeof(pwd)));
+
+  struct ext_key pub = *master;
+  bool stripped = (bip32_key_strip_private_key(&pub) == WALLY_OK);
+  check("BIP-85 Base64 pwd rejects public-only key",
+        stripped && !key_bip85_base64_password(&pub, 20, 0, pwd, sizeof(pwd)));
+
+  /* Loaded-key wrapper */
+  key_unload();
+  check("key_get_bip85_base64_password fails when unloaded",
+        !key_get_bip85_base64_password(21, 0, pwd, sizeof(pwd)));
+  check("key_get_bip85_base64_password succeeds when loaded",
+        key_load_from_mnemonic(TEST_MNEMONIC, NULL, false) &&
+            key_get_bip85_base64_password(21, 0, pwd, sizeof(pwd)) &&
+            strlen(pwd) == 21);
+  key_unload();
+
+  secure_memzero(pwd, sizeof(pwd));
+  bip32_key_free(master);
+}
+
 static void other_free(void *p) { free(p); }
 
 /* Secret operations rely on libwally's free_fn releasing kern_secret_alloc
@@ -631,6 +711,7 @@ int main(void) {
   test_free_fn_change_fails_closed();
   test_registered_bip39_pbkdf2();
   test_bip85_vectors();
+  test_bip85_base64_password_vectors();
   printf("\nResults: %d passed, %d failed\n", tests_run - tests_failed,
          tests_failed);
   return tests_failed == 0 ? 0 : 1;

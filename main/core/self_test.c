@@ -344,10 +344,11 @@ static check_status_t check_bip32(void) {
   return ok ? CHECK_PASS : CHECK_FAIL;
 }
 
-/* BIP85's own master key and 12-word vector. */
+/* BIP85's own master key: 12-word BIP39 and 20-char Base64 password vectors. */
 static check_status_t check_bip85(void) {
   struct ext_key master;
   char *mnemonic = NULL;
+  char pwd[KEY_BIP85_PWD_MAX_LEN + 1];
   bool ok = bip32_key_from_base58("xprv9s21ZrQH143K2LBWUUQRFXhucrQqBpKdRRxNVq"
                                   "2zBqsx8HVqFk2uYo8kmbaLLHRdqtQpUm98uKfu3vca1"
                                   "LqdGhUtyoFnCNkfmXRyPXLjbKb",
@@ -355,8 +356,11 @@ static check_status_t check_bip85(void) {
             key_bip85_mnemonic(&master, 12, 0, &mnemonic) &&
             str_matches("BIP85 12 words", mnemonic,
                         "girl mad pet galaxy egg matter matrix prison refuse "
-                        "sense ordinary nose");
+                        "sense ordinary nose") &&
+            key_bip85_base64_password(&master, 20, 0, pwd, sizeof(pwd)) &&
+            str_matches("BIP85 Base64 pwd", pwd, "RrH7uVI0XlpddCbiuYV+");
   SECURE_FREE_STRING(mnemonic);
+  secure_memzero(pwd, sizeof(pwd));
   secure_memzero(&master, sizeof(master));
   return ok ? CHECK_PASS : CHECK_FAIL;
 }

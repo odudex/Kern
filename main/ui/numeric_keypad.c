@@ -200,11 +200,7 @@ void ui_numeric_keypad_open(ui_numeric_keypad_t **handle,
 
   int32_t pad = theme_default_padding();
 
-  lv_obj_t *title = lv_label_create(keypad->container);
-  lv_label_set_text(title, keypad->config.title ? keypad->config.title : "");
-  lv_obj_set_style_text_font(title, theme_font_medium(), 0);
-  lv_obj_set_style_text_color(title, primary_color(), 0);
-  lv_obj_align(title, LV_ALIGN_TOP_MID, 0, pad);
+  theme_create_page_title(keypad->container, keypad->config.title);
 
   keypad->input_label = lv_label_create(keypad->container);
   lv_obj_set_style_text_font(keypad->input_label, theme_font_medium(), 0);
