@@ -595,6 +595,202 @@ static void test_bip85_base64_password_vectors(void) {
   bip32_key_free(master);
 }
 
+static void test_mnemonic_xor(void) {
+  static const char *M12_A = "abuse boss fly battle rubber wasp afraid "
+                             "hamster guide essence vibrant tattoo";
+  static const char *M12_B = "awake naive buffalo cousin punch lecture "
+                             "detect shield detail food olympic various";
+  static const char *M12_XOR = "baby mass dust captain baby mass decline "
+                               "public forward bleak hard cook";
+  static const char *M12_COMP = "yard total plastic uncover drip anchor window "
+                                "nuclear observe razor arrive camera";
+  static const char *M12_3X = "abandon abandon abandon ability able about "
+                              "above absent absorb abstract absurd address";
+  static const char *M12_3X_TWO = "abandon abandon abandon ability ability "
+                                  "ability able about above absent absorb "
+                                  "acoustic";
+  static const char *M12_4X = "abandon abandon abandon abandon ability able "
+                              "about above absent absorb abstract across";
+  static const char *M12_FOR_4X = "abuse boss fly battle rude water agent "
+                                  "habit grunt eternal vicious table";
+  static const char *M12_FOR_3X = "abuse boss fly beach route wave advice gym "
+                                  "guard ethics venue swing";
+
+  static const char *M18_A =
+      "abandon math mimic master filter design carbon crystal rookie group "
+      "knife wrap banana pencil owner cube social leave";
+  static const char *M18_B =
+      "awake naive buffalo cousin punch lecture afraid hamster guide essence "
+      "vibrant ten grab boil dumb swear ritual seven";
+  static const char *M18_XOR =
+      "awake brick multiply right wing dynamic cheap fuel sword close match "
+      "can jazz roof tape upon jazz round";
+
+  static const char *M24_A =
+      "spawn spray canoe course frown model timber post aunt faith uphold core "
+      "adapt pioneer evidence will topple caught kite inherit pill spring "
+      "bacon boring";
+  static const char *M24_B =
+      "kick praise wild whale guitar act oppose collect foot decrease spell "
+      "patch shy moon aunt loop harbor agent clever educate afraid update "
+      "fragile ski";
+  static const char *M24_C =
+      "domain control employ barrel prison author chalk chronic derive thank "
+      "clinic dog great remove tilt bridge toward response lunar arctic scare "
+      "refuse summer jazz";
+  static const char *M24_AB =
+      "pride kiwi surround similar demise mind keen lunch fiber hen divide "
+      "mountain setup click dream juice method calm faculty crystal park diet "
+      "essay setup";
+  static const char *M24_ABC =
+      "tuna favorite mystery surface mule logic fox pull human reject below "
+      "source pencil palm party glide health now start dinosaur gas mean "
+      "neglect pattern";
+
+  /* Poor entropy boundary tests */
+  check("high-entropy 12-word mnemonic passes entropy check",
+        !key_mnemonic_has_poor_entropy(M12_A));
+  check("high-entropy 24-word mnemonic passes entropy check",
+        !key_mnemonic_has_poor_entropy(M24_A));
+  check("word occurring exactly 3 times passes entropy check",
+        !key_mnemonic_has_poor_entropy(M12_3X));
+  check("two words each occurring 3 times pass entropy check",
+        !key_mnemonic_has_poor_entropy(M12_3X_TWO));
+  check("word occurring 4 times fails entropy check",
+        key_mnemonic_has_poor_entropy(M12_4X));
+  check("abandon x11 fails entropy check",
+        key_mnemonic_has_poor_entropy(TEST_MNEMONIC));
+  check("abandon x23 fails entropy check",
+        key_mnemonic_has_poor_entropy(TEST_MNEMONIC_24));
+  check("NULL, empty, and whitespace-only fail entropy check",
+        key_mnemonic_has_poor_entropy(NULL) &&
+            key_mnemonic_has_poor_entropy("") &&
+            key_mnemonic_has_poor_entropy("   "));
+
+  /* 12-word XOR, commutativity, involution */
+  char *out = NULL;
+  char *out_rev = NULL;
+  char *back = NULL;
+  check("12-word XOR matches reference vector",
+        key_xor_mnemonics(M12_A, M12_B, &out) == KEY_XOR_OK && out &&
+            strcmp(out, M12_XOR) == 0);
+  check("12-word XOR is commutative",
+        key_xor_mnemonics(M12_B, M12_A, &out_rev) == KEY_XOR_OK && out_rev &&
+            strcmp(out_rev, M12_XOR) == 0);
+  check("12-word XOR involution recovers original",
+        out && key_xor_mnemonics(out, M12_B, &back) == KEY_XOR_OK && back &&
+            strcmp(back, M12_A) == 0);
+  SECURE_FREE_STRING(out);
+  SECURE_FREE_STRING(out_rev);
+  SECURE_FREE_STRING(back);
+
+  /* 18-word XOR */
+  check("18-word XOR matches reference vector",
+        key_xor_mnemonics(M18_A, M18_B, &out) == KEY_XOR_OK && out &&
+            strcmp(out, M18_XOR) == 0);
+  SECURE_FREE_STRING(out);
+
+  /* 24-word 3-share XOR associativity */
+  char *ab = NULL, *bc = NULL, *ab_c = NULL, *a_bc = NULL;
+  check("24-word 2-share XOR matches reference vector",
+        key_xor_mnemonics(M24_A, M24_B, &ab) == KEY_XOR_OK && ab &&
+            strcmp(ab, M24_AB) == 0);
+  check("24-word 3-share XOR matches reference vector and is associative",
+        ab && key_xor_mnemonics(ab, M24_C, &ab_c) == KEY_XOR_OK && ab_c &&
+            strcmp(ab_c, M24_ABC) == 0 &&
+            key_xor_mnemonics(M24_B, M24_C, &bc) == KEY_XOR_OK && bc &&
+            key_xor_mnemonics(M24_A, bc, &a_bc) == KEY_XOR_OK && a_bc &&
+            strcmp(a_bc, M24_ABC) == 0);
+  SECURE_FREE_STRING(ab);
+  SECURE_FREE_STRING(bc);
+  SECURE_FREE_STRING(ab_c);
+  SECURE_FREE_STRING(a_bc);
+
+  /* Length mismatch & invalid inputs */
+  check("length mismatch (12 vs 24) rejected",
+        key_xor_mnemonics(M12_A, M24_A, &out) == KEY_XOR_ERR_LENGTH_MISMATCH &&
+            !out);
+  check("length mismatch (24 vs 18) rejected",
+        key_xor_mnemonics(M24_A, M18_A, &out) == KEY_XOR_ERR_LENGTH_MISMATCH &&
+            !out);
+  check("invalid checksum rejected",
+        key_xor_mnemonics(
+            M12_A,
+            "abuse boss fly battle rubber wasp afraid hamster guide essence "
+            "vibrant abandon",
+            &out) == KEY_XOR_ERR_INVALID_MNEMONIC &&
+            !out);
+  check("NULL arguments rejected",
+        key_xor_mnemonics(NULL, M12_B, &out) == KEY_XOR_ERR_INVALID_MNEMONIC &&
+            key_xor_mnemonics(M12_A, NULL, &out) ==
+                KEY_XOR_ERR_INVALID_MNEMONIC &&
+            key_xor_mnemonics(M12_A, M12_B, NULL) ==
+                KEY_XOR_ERR_INVALID_MNEMONIC);
+
+  /* Poor entropy inputs and outputs */
+  check("poor entropy first input rejected",
+        key_xor_mnemonics(M12_4X, M12_B, &out) ==
+                KEY_XOR_ERR_POOR_ENTROPY_FIRST &&
+            !out);
+  check("poor entropy second input rejected",
+        key_xor_mnemonics(M12_A, M12_4X, &out) ==
+                KEY_XOR_ERR_POOR_ENTROPY_SECOND &&
+            !out);
+  check("XOR with self rejected as poor entropy output",
+        key_xor_mnemonics(M12_A, M12_A, &out) ==
+                KEY_XOR_ERR_POOR_ENTROPY_RESULT &&
+            !out);
+  check("XOR with bitwise complement rejected as poor entropy output",
+        key_xor_mnemonics(M12_A, M12_COMP, &out) ==
+                KEY_XOR_ERR_POOR_ENTROPY_RESULT &&
+            !out);
+  check("XOR output with 4 occurrences of a word rejected",
+        key_xor_mnemonics(M12_A, M12_FOR_4X, &out) ==
+                KEY_XOR_ERR_POOR_ENTROPY_RESULT &&
+            !out);
+  check("XOR output with 3 occurrences of a word accepted",
+        key_xor_mnemonics(M12_A, M12_FOR_3X, &out) == KEY_XOR_OK && out &&
+            strcmp(out, M12_3X) == 0);
+  SECURE_FREE_STRING(out);
+
+  /* Secret-memory exhaustion fails closed */
+  fail_after = 0;
+  check("XOR fails closed on secret memory exhaustion",
+        key_xor_mnemonics(M12_A, M12_B, &out) == KEY_XOR_ERR_MEMORY && !out);
+  fail_after = -1;
+
+  /* Loaded-key wrappers */
+  key_unload();
+  size_t wc = 99;
+  check("loaded XOR helpers refuse when unloaded",
+        key_loaded_mnemonic_has_poor_entropy() &&
+            !key_get_mnemonic_word_count(&wc) && wc == 0 &&
+            key_xor_with_loaded_mnemonic(M12_B, &out) ==
+                KEY_XOR_ERR_INVALID_MNEMONIC &&
+            !out);
+
+  check("loaded 12-word mnemonic word count and entropy",
+        key_load_from_mnemonic(M12_A, NULL, false) &&
+            !key_loaded_mnemonic_has_poor_entropy() &&
+            key_get_mnemonic_word_count(&wc) && wc == 12);
+  char fp_before[9], fp_after[9];
+  check("key_xor_with_loaded_mnemonic matches and preserves loaded key",
+        key_get_fingerprint_hex(fp_before) &&
+            key_xor_with_loaded_mnemonic(M12_B, &out) == KEY_XOR_OK && out &&
+            strcmp(out, M12_XOR) == 0 && key_get_fingerprint_hex(fp_after) &&
+            strcmp(fp_before, fp_after) == 0);
+  SECURE_FREE_STRING(out);
+
+  check("loaded poor-entropy mnemonic flagged",
+        key_load_from_mnemonic(TEST_MNEMONIC, NULL, false) &&
+            key_loaded_mnemonic_has_poor_entropy() &&
+            key_xor_with_loaded_mnemonic(M12_B, &out) ==
+                KEY_XOR_ERR_POOR_ENTROPY_FIRST &&
+            !out);
+
+  key_unload();
+}
+
 static void other_free(void *p) { free(p); }
 
 /* Secret operations rely on libwally's free_fn releasing kern_secret_alloc
@@ -712,6 +908,7 @@ int main(void) {
   test_registered_bip39_pbkdf2();
   test_bip85_vectors();
   test_bip85_base64_password_vectors();
+  test_mnemonic_xor();
   printf("\nResults: %d passed, %d failed\n", tests_run - tests_failed,
          tests_failed);
   return tests_failed == 0 ? 0 : 1;

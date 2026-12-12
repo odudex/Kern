@@ -309,6 +309,7 @@ set(APP_PAGE_SOURCES
     ${APP_PAGES_DIR}/home/home.c
     ${APP_PAGES_DIR}/home/advanced_tools.c
     ${APP_PAGES_DIR}/home/bip85.c
+    ${APP_PAGES_DIR}/home/mnemonic_xor.c
     ${APP_PAGES_DIR}/home/addresses.c
     ${APP_PAGES_DIR}/home/public_key.c
     ${APP_PAGES_DIR}/home/backup/backup_menu.c

@@ -365,6 +365,32 @@ static check_status_t check_bip85(void) {
   return ok ? CHECK_PASS : CHECK_FAIL;
 }
 
+/* BIP39 SeedXOR: known-answer vector, involution, and self-XOR rejection. */
+static check_status_t check_mnemonic_xor(void) {
+  static const char *share_a =
+      "abuse boss fly battle rubber wasp afraid hamster guide essence vibrant "
+      "tattoo";
+  static const char *share_b =
+      "awake naive buffalo cousin punch lecture detect shield detail food "
+      "olympic various";
+  static const char *want =
+      "baby mass dust captain baby mass decline public forward bleak hard cook";
+  char *xored = NULL;
+  char *recovered = NULL;
+  char *self_xored = NULL;
+  bool ok = key_xor_mnemonics(share_a, share_b, &xored) == KEY_XOR_OK &&
+            str_matches("Mnemonic XOR", xored, want) &&
+            key_xor_mnemonics(xored, share_b, &recovered) == KEY_XOR_OK &&
+            str_matches("Mnemonic XOR involution", recovered, share_a) &&
+            key_xor_mnemonics(share_a, share_a, &self_xored) ==
+                KEY_XOR_ERR_POOR_ENTROPY_RESULT &&
+            !self_xored;
+  SECURE_FREE_STRING(xored);
+  SECURE_FREE_STRING(recovered);
+  SECURE_FREE_STRING(self_xored);
+  return ok ? CHECK_PASS : CHECK_FAIL;
+}
+
 /* "Hello Kern" at m/84'/0'/0'/0/0, signed by an independent RFC6979
  * implementation. */
 static check_status_t check_message_signature(void) {
@@ -565,6 +591,7 @@ static const struct {
     {"BIP39 seed", check_bip39_seed},
     {"BIP32 keys and address", check_bip32},
     {"BIP85 child mnemonic", check_bip85},
+    {"Mnemonic XOR", check_mnemonic_xor},
     {"Message signature", check_message_signature},
     {"PSBT signature, SegWit", check_psbt_segwit},
     {"PSBT signature, Taproot", check_psbt_taproot},

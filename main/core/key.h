@@ -85,4 +85,42 @@ KERN_WARN_UNUSED_RESULT bool
 key_get_bip85_base64_password(uint32_t pwd_len, uint32_t index,
                               char *password_out, size_t password_out_size);
 
+#define KEY_MNEMONIC_MAX_WORD_OCCURRENCES 3
+
+typedef enum {
+  KEY_XOR_OK = 0,
+  KEY_XOR_ERR_INVALID_MNEMONIC,
+  KEY_XOR_ERR_LENGTH_MISMATCH,
+  KEY_XOR_ERR_POOR_ENTROPY_FIRST,
+  KEY_XOR_ERR_POOR_ENTROPY_SECOND,
+  KEY_XOR_ERR_POOR_ENTROPY_RESULT,
+  KEY_XOR_ERR_MEMORY,
+} key_xor_status_t;
+
+/* Returns true if `mnemonic` is NULL, has no words or more than 24, or any word
+ * occurs more than KEY_MNEMONIC_MAX_WORD_OCCURRENCES (3) times. Counts
+ * space-separated tokens only: it does not validate the words or checksum. */
+KERN_WARN_UNUSED_RESULT bool
+key_mnemonic_has_poor_entropy(const char *mnemonic);
+
+/* Same check for the currently loaded mnemonic (true if unloaded). */
+KERN_WARN_UNUSED_RESULT bool key_loaded_mnemonic_has_poor_entropy(void);
+
+/* Word count of the currently loaded mnemonic (e.g. 12 or 24). */
+KERN_WARN_UNUSED_RESULT bool
+key_get_mnemonic_word_count(size_t *word_count_out);
+
+/* XOR the BIP39 entropy of two valid equal-length English mnemonics and encode
+ * the result as a valid BIP39 mnemonic with recomputed checksum.
+ * Rejects invalid mnemonics, length mismatches, or poor entropy on either input
+ * or the output.
+ * SENSITIVE: on KEY_XOR_OK, free *mnemonic_out with wally_free_string() or
+ * SECURE_FREE_STRING(). */
+KERN_WARN_UNUSED_RESULT key_xor_status_t key_xor_mnemonics(
+    const char *mnemonic_a, const char *mnemonic_b, char **mnemonic_out);
+
+/* Same, using the currently loaded mnemonic as the first operand. */
+KERN_WARN_UNUSED_RESULT key_xor_status_t
+key_xor_with_loaded_mnemonic(const char *other_mnemonic, char **mnemonic_out);
+
 #endif // KEY_H
