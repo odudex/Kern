@@ -13,6 +13,7 @@
 #include "../../utils/session_cleanup.h"
 #include "descriptor_loader.h"
 #include <lvgl.h>
+#include <stdio.h>
 #include <string.h>
 
 #define LOADING_DELAY_MS 1000
@@ -137,4 +138,24 @@ void key_confirmation_page_destroy(void) {
   }
   return_callback = NULL;
   success_callback = NULL;
+}
+
+void key_confirmation_show_replace_dialog(const char *new_fp,
+                                          dialog_confirm_callback_t callback,
+                                          void *user_data) {
+  char current_fp[9];
+  if (!key_get_fingerprint_hex(current_fp))
+    strcpy(current_fp, "????????");
+
+  lv_color32_t c = lv_color_to_32(highlight_color(), LV_OPA_COVER);
+  uint32_t highlight = (c.red << 16) | (c.green << 8) | c.blue;
+
+  char msg[256];
+  snprintf(msg, sizeof(msg),
+           "Replace current key?\n\n" ICON_FINGERPRINT " %s\n" LV_SYMBOL_DOWN
+           "\n#%06X " ICON_FINGERPRINT " %s#\n\n"
+           "Passphrase and unregistered descriptors will be discarded.",
+           current_fp, (unsigned)highlight, new_fp);
+
+  dialog_show_confirm(msg, callback, user_data, DIALOG_STYLE_FULLSCREEN);
 }

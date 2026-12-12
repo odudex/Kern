@@ -1,6 +1,7 @@
 #ifndef KEY_CONFIRMATION_H
 #define KEY_CONFIRMATION_H
 
+#include "../../ui/dialog.h"
 #include <lvgl.h>
 #include <stddef.h>
 
@@ -24,5 +25,10 @@ void key_confirmation_page_create(lv_obj_t *parent, void (*return_cb)(void),
                                   size_t content_len);
 void key_confirmation_page_show(void);
 void key_confirmation_page_destroy(void);
+
+/* Asks before a loaded key is replaced by the one with fingerprint `new_fp`. */
+void key_confirmation_show_replace_dialog(const char *new_fp,
+                                          dialog_confirm_callback_t callback,
+                                          void *user_data);
 
 #endif // KEY_CONFIRMATION_H
