@@ -4,6 +4,7 @@
 #include "../../ui/theme_widgets.h"
 #include "../../utils/session_cleanup.h"
 #include "bip85.h"
+#include "mnemonic_xor.h"
 #include <lvgl.h>
 #include <stdint.h>
 #include <string.h>
@@ -27,6 +28,19 @@ static const ui_page_ops_t bip85_ops = {
     .destroy = bip85_page_destroy,
 };
 
+static void mnemonic_xor_nav_create(lv_obj_t *parent, void (*return_cb)(void),
+                                    void *arg) {
+  (void)arg;
+  mnemonic_xor_page_create(parent, return_cb, ui_nav_pop_to_root);
+}
+
+static const ui_page_ops_t mnemonic_xor_ops = {
+    .create = mnemonic_xor_nav_create,
+    .show = mnemonic_xor_page_show,
+    .hide = mnemonic_xor_page_hide,
+    .destroy = mnemonic_xor_page_destroy,
+};
+
 static void bip85_bip39_cb(void) {
   ui_nav_push(&bip85_ops, (void *)(uintptr_t)BIP85_MODE_BIP39);
 }
@@ -34,6 +48,8 @@ static void bip85_bip39_cb(void) {
 static void bip85_pwd_cb(void) {
   ui_nav_push(&bip85_ops, (void *)(uintptr_t)BIP85_MODE_BASE64_PWD);
 }
+
+static void mnemonic_xor_cb(void) { ui_nav_push(&mnemonic_xor_ops, NULL); }
 
 static void back_cb(void) {
   void (*callback)(void) = s.return_callback;
@@ -59,6 +75,7 @@ void advanced_tools_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
 
   ui_menu_add_entry(s.menu, "BIP85 > BIP39", bip85_bip39_cb);
   ui_menu_add_entry(s.menu, "BIP85 > Base64 PWD", bip85_pwd_cb);
+  ui_menu_add_entry(s.menu, "Mnemonic XOR", mnemonic_xor_cb);
   ui_menu_show(s.menu);
 }
 

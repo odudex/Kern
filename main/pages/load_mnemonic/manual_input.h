@@ -6,6 +6,7 @@
 #ifndef MANUAL_INPUT_H
 #define MANUAL_INPUT_H
 
+#include "../shared/mnemonic_editor.h"
 #include <lvgl.h>
 #include <stdbool.h>
 
@@ -39,6 +40,11 @@ void manual_input_page_create_with_word_count(lv_obj_t *parent,
                                               void (*success_cb)(void),
                                               bool checksum_filter_last_word,
                                               int word_count);
+
+void manual_input_page_create_for_selection(
+    lv_obj_t *parent, void (*return_cb)(void),
+    mnemonic_editor_select_cb_t select_cb, int word_count,
+    const char *action_label);
 
 /**
  * @brief Show the manual input page
