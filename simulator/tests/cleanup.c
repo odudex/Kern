@@ -10,6 +10,7 @@
 #include "core/key.h"
 #include "core/kef.h"
 #include "core/wallet.h"
+#include "pages/home/bip85.h"
 #include "pages/home/home.h"
 #include "pages/home/backup/mnemonic_qr.h"
 #include "pages/login/login.h"
@@ -284,6 +285,8 @@ int main(void) {
   assert(ui_nav_depth() == 1);
 
   mnemonic_qr_page_create(lv_screen_active(), unexpected_callback);
+  bip85_page_create(lv_screen_active(), BIP85_MODE_BASE64_PWD,
+                    unexpected_callback, unexpected_callback);
   kef_encrypt_page_create(lv_screen_active(), unexpected_callback, NULL,
                           (const uint8_t *)mnemonic, strlen(mnemonic), "test", true);
   session_lock_init();

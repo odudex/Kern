@@ -70,4 +70,19 @@ KERN_WARN_UNUSED_RESULT bool key_bip85_mnemonic(const struct ext_key *master,
 KERN_WARN_UNUSED_RESULT bool
 key_get_bip85_mnemonic(uint32_t num_words, uint32_t index, char **mnemonic_out);
 
+#define KEY_BIP85_PWD_MIN_LEN 20
+#define KEY_BIP85_PWD_MAX_LEN 86
+
+/* BIP-85 Base64 password (app 707764') of `master`, pwd_len in [20, 86].
+ * Caller provides `password_out` of at least `pwd_len + 1` bytes (up to
+ * KEY_BIP85_PWD_MAX_LEN + 1). SENSITIVE: caller must secure_memzero(). */
+KERN_WARN_UNUSED_RESULT bool
+key_bip85_base64_password(const struct ext_key *master, uint32_t pwd_len,
+                          uint32_t index, char *password_out,
+                          size_t password_out_size);
+/* Same, for the loaded key. */
+KERN_WARN_UNUSED_RESULT bool
+key_get_bip85_base64_password(uint32_t pwd_len, uint32_t index,
+                              char *password_out, size_t password_out_size);
+
 #endif // KEY_H
