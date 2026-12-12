@@ -526,7 +526,7 @@ static lv_obj_t *create_column(lv_obj_t *parent, int x, int width, int height) {
   lv_obj_set_style_pad_column(col, 0, 0);
   lv_obj_set_style_radius(col, 0, 0);
   lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
-  lv_obj_set_flex_align(col, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START,
+  lv_obj_set_flex_align(col, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
                         LV_FLEX_ALIGN_START);
   lv_obj_clear_flag(col, LV_OBJ_FLAG_SCROLLABLE);
   return col;
@@ -581,16 +581,17 @@ static void create_word_grid(void) {
   if (two_columns) {
     // Two columns with chess pattern coloring
     int col_width = grid_width / 2;
-    int btn_height = grid_height / 12;
+    int rows = (s.total_words + 1) / 2;
+    int btn_height = grid_height / rows;
     lv_obj_t *left_col =
         create_column(s.word_grid_container, 0, col_width, grid_height);
     lv_obj_t *right_col = create_column(s.word_grid_container, grid_width / 2,
                                         col_width, grid_height);
 
     for (int i = 0; i < s.total_words; i++) {
-      lv_obj_t *parent_col = (i < 12) ? left_col : right_col;
-      int col_idx = (i < 12) ? 0 : 1;
-      int row_idx = (i < 12) ? i : i - 12;
+      int col_idx = i / rows;
+      int row_idx = i % rows;
+      lv_obj_t *parent_col = col_idx ? right_col : left_col;
       lv_color_t cell_bg =
           ((col_idx + row_idx) % 2 == 0) ? bg_color() : panel_color();
       create_word_button(parent_col, i, btn_height, cell_bg);
