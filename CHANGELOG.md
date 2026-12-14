@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- Board target for the Guition JC4880P443C_I_W (`guition_43`), a 4.3" 480x800 ST7701S MIPI DSI board with GT911 touch and an ESP32-C6 that Kern holds in reset. Its camera is an OV02C10, which `esp_cam_sensor` does not carry: the board vendor's driver is its own component (`esp_cam_ov02c10`), with the 1288x728 RAW10 mode, gain steps computed from the sensor's datasheet (the vendor's table had the analog and digital gain registers swapped, so brightness jumped between steps) and the vendor's image tuning with a damped exposure loop, a gray-world white balance over a wide window (the vendor's colour temperature table left the picture green under daylight), and no sharpen, denoise or lens shading stage. The camera ships facing the front and has to be turned to face the back, where its mirrored readout comes flipped top to bottom: the driver sets the sensor's vertical flip to undo that
+
 ## [0.0.23] - 2026-12-10
 
 ### Added

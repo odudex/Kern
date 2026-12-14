@@ -1,0 +1,13 @@
+# Board: Guition JC4880P443C_I_W (480x800 MIPI DSI)
+CONFIG_KERN_BOARD_GUITION_43=y
+CONFIG_LV_FONT_MONTSERRAT_22=y
+CONFIG_LV_FONT_MONTSERRAT_30=y
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+# The camera is an OV02C10, which esp_cam_sensor does not carry: components/esp_cam_ov02c10 registers it through the detect linker section, which the static store cannot do. It answers at the OV5647's address, and components/video tells the two apart by the OV5647 driver being out of the build.
+CONFIG_CAMERA_OV5647=n
+CONFIG_CAMERA_SC2336=n
+CONFIG_CAMERA_SENSOR_MOTOR_DETECT_METHOD_DYNAMIC_LINK=y
+# RAW10 only, with no exposure control of its own: the ISP pipeline controller runs AWB and AGC from the IPA JSON in components/esp_cam_ov02c10/cfg.
+CONFIG_ESP_VIDEO_ENABLE_ISP_PIPELINE_CONTROLLER=y
+CONFIG_ESP_IPA_DETECT_METHOD_DYNAMIC_LINK=y
+CONFIG_ISP_PIPELINE_CONTROLLER_TASK_STACK_USE_PSRAM=y
