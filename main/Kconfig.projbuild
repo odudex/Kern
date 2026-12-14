@@ -26,6 +26,9 @@ menu "Kern Configuration"
 
         config KERN_BOARD_P4_PICO
             bool "Waveshare ESP32-P4-Pico + 5-DSI-TOUCH-A (720x1280 MIPI DSI)"
+
+        config KERN_BOARD_GUITION_43
+            bool "Guition JC4880P443C_I_W (480x800 MIPI DSI)"
     endchoice
 
     config KERN_PBKDF2_HW_SHA

@@ -38,7 +38,7 @@ Do not introduce UI dependencies into core modules. If a core function needs use
 
 The project uses two static analysis tools to catch bugs early. Both are available after sourcing ESP-IDF (`source ~/esp/esp-idf/export.sh`), except `cppcheck` which is installed separately.
 
-Both tools cover `main/` and first-party components (`bbqr`, `cUR`, `k_quirc`, `sd_card`, `video`, `wave_4b`, `wave_35`, `wave_5`, `wave_43`, `crowpanel`, `wave_7b`, `p4_pico`). `libwally-core` and `esp_lcd_hx8394` are excluded (third-party upstream code: libwally-core is the original; esp_lcd_hx8394 is a vendored ST-style HX8394 driver).
+Both tools cover `main/` and first-party components (`bbqr`, `cUR`, `k_quirc`, `sd_card`, `video`, `wave_4b`, `wave_35`, `wave_5`, `wave_43`, `crowpanel`, `wave_7b`, `p4_pico`, `guition_43`). `libwally-core`, `esp_lcd_hx8394` and `esp_cam_ov02c10` are excluded (third-party upstream code: libwally-core is the original; esp_lcd_hx8394 is a vendored ST-style HX8394 driver; esp_cam_ov02c10 is the board vendor's OV02C10 sensor driver).
 
 **clang-tidy** (recommended, catches real bugs):
 ```bash
@@ -52,7 +52,7 @@ clang-tidy -p build/compile_commands.json main/core/wallet.c
 find main components/bbqr components/cUR components/k_quirc \
      components/sd_card components/video \
      components/wave_4b components/wave_35 components/wave_5 components/wave_43 components/crowpanel \
-     components/wave_7b components/p4_pico \
+     components/wave_7b components/p4_pico components/guition_43 \
      -name '*.c' -not -path '*/build/*' 2>/dev/null | \
   xargs -P$(nproc) -I{} clang-tidy -p build/compile_commands.json {}
 ```
@@ -67,7 +67,7 @@ The project `.clang-tidy` config enables bug-finding and security checks tuned f
 cppcheck main/ components/bbqr components/cUR components/k_quirc \
   components/sd_card components/video \
   components/wave_4b components/wave_35 components/wave_5 components/wave_43 components/crowpanel \
-  components/wave_7b components/p4_pico \
+  components/wave_7b components/p4_pico components/guition_43 \
   --enable=warning,style,performance \
   --suppress=missingIncludeSystem \
   --suppress=missingInclude \

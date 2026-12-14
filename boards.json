@@ -69,6 +69,16 @@
       "touch": "esp_lcd_touch_gt911",
       "pmic": "none",
       "can_power_off": false
+    },
+    {
+      "name": "guition_43",
+      "kconfig": "CONFIG_KERN_BOARD_GUITION_43",
+      "width": 480,
+      "height": 800,
+      "diag_in": 4.3,
+      "touch": "esp_lcd_touch_gt911",
+      "pmic": "none",
+      "can_power_off": false
     }
   ]
 }

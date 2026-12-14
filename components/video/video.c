@@ -31,6 +31,13 @@ static const char *TAG = "video";
 #define OV5647_SCCB_ADDR 0x36
 #define SC2336_SCCB_ADDR 0x30
 #define OV5647_SCCB_FREQ_HZ 100000
+// The guition_43's OV02C10 answers at the OV5647's address. That board builds
+// without the OV5647 driver, which is what tells the two apart.
+#if CONFIG_CAMERA_OV5647
+#define OV5647_IN_BUILD 1
+#else
+#define OV5647_IN_BUILD 0
+#endif
 #define OV5647_AE_HYST_NUM_LOW 7   // BPT = target * 7/10
 #define OV5647_AE_HYST_NUM_HIGH 13 // WPT = target * 13/10
 #define OV5647_AE_HYST_DEN 10
@@ -57,7 +64,8 @@ static sensor_kind_t detect_sensor_kind(void) {
     return s_sensor_kind;
   if (!s_i2c_bus)
     return SENSOR_KIND_UNKNOWN;
-  if (i2c_master_probe(s_i2c_bus, OV5647_SCCB_ADDR, 100) == ESP_OK) {
+  if (OV5647_IN_BUILD &&
+      i2c_master_probe(s_i2c_bus, OV5647_SCCB_ADDR, 100) == ESP_OK) {
     s_sensor_kind = SENSOR_KIND_OV5647;
     ESP_LOGI(TAG, "Camera sensor: OV5647");
   } else {
@@ -123,7 +131,7 @@ static void stream_task(void *arg);
 
 static bool probe_known_sensors(i2c_master_bus_handle_t bus) {
   if (i2c_master_probe(bus, OV5647_SCCB_ADDR, 100) == ESP_OK) {
-    s_sensor_kind = SENSOR_KIND_OV5647;
+    s_sensor_kind = OV5647_IN_BUILD ? SENSOR_KIND_OV5647 : SENSOR_KIND_OTHER;
     return true;
   }
   if (i2c_master_probe(bus, SC2336_SCCB_ADDR, 100) == ESP_OK) {
