@@ -93,6 +93,14 @@ static void submit_path(ui_path_keypad_t *keypad) {
     return;
   }
 
+  const char *refusal = keypad->config.check_cb
+                            ? keypad->config.check_cb(components, depth)
+                            : NULL;
+  if (refusal) {
+    dialog_show_error_timeout(refusal, NULL, 0);
+    return;
+  }
+
   for (size_t i = 0; i < depth; i++) {
     if (!bip32_path_is_hardened(components[i])) {
       dialog_show_confirm("Path has unhardened nodes.\nProceed anyway?",
