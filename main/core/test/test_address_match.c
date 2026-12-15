@@ -10,9 +10,11 @@
 
 #include "core/address_match.h"
 #include "core/key.h"
+#include "core/script_templates.h"
 #include "core/wallet.h"
 
-wallet_network_t wallet_get_network(void) { return WALLET_NETWORK_MAINNET; }
+static wallet_network_t test_network = WALLET_NETWORK_MAINNET;
+wallet_network_t wallet_get_network(void) { return test_network; }
 
 static int tests_passed = 0;
 static int tests_failed = 0;
@@ -272,6 +274,50 @@ static void test_regtest_decode(void) {
     FAIL("a non regtest address decoded");
 }
 
+/* Regtest is testnet under the bcrt prefix */
+static void test_regtest_wallet(void) {
+  static const char MAINNET[] = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
+  uint8_t spk[ADDRESS_MATCH_SPK_MAX], twin[ADDRESS_MATCH_SPK_MAX];
+  uint8_t wsh[ADDRESS_MATCH_SPK_MAX];
+  size_t spk_len = 0, twin_len = 0, wsh_len = 0;
+
+  TEST("a testnet wallet does not read a bcrt address");
+  test_network = WALLET_NETWORK_TESTNET;
+  if (address_match_decode(TESTNET_P2TR, true, twin, sizeof(twin), &twin_len) &&
+      address_match_decode(TESTNET_P2WSH, true, wsh, sizeof(wsh), &wsh_len) &&
+      !address_match_decode(REGTEST_P2TR, true, spk, sizeof(spk), &spk_len))
+    PASS();
+  else
+    FAIL("expected the tb address alone to decode");
+
+  TEST("a regtest wallet reads a bcrt address, not its tb twin");
+  test_network = WALLET_NETWORK_REGTEST;
+  if (address_match_decode(REGTEST_P2TR, true, spk, sizeof(spk), &spk_len) &&
+      spk_len == twin_len && memcmp(spk, twin, spk_len) == 0 &&
+      !address_match_decode(TESTNET_P2TR, true, twin, sizeof(twin), &twin_len))
+    PASS();
+  else
+    FAIL("expected the bcrt address alone to decode");
+
+  TEST("a regtest wallet writes bcrt addresses");
+  char *address = script_template_address_from_spk(wsh, wsh_len, true);
+  if (address && strcmp(address, REGTEST_P2WSH) == 0)
+    PASS();
+  else
+    FAIL(address ? address : "no address");
+  wally_free_string(address);
+
+  TEST("base58 and mainnet addresses read on regtest as on testnet");
+  if (address_match_decode("mipcBbFg9gMiCh81Kj8tqqdgoZub1ZJRfn", true, spk,
+                           sizeof(spk), &spk_len) &&
+      address_match_decode(MAINNET, false, spk, sizeof(spk), &spk_len) &&
+      !address_match_decode(MAINNET, true, spk, sizeof(spk), &spk_len))
+    PASS();
+  else
+    FAIL("unexpected decode");
+  test_network = WALLET_NETWORK_MAINNET;
+}
+
 int main(void) {
   /* The host libwally hashes through PSA, as the device does, which needs
    * wally_init. */
@@ -293,6 +339,7 @@ int main(void) {
   test_single_path_sweeps_receive_only();
   test_regtest_forms();
   test_regtest_decode();
+  test_regtest_wallet();
 
   key_unload();
 

@@ -1076,6 +1076,22 @@ static void test_network(void) {
   check("infer network: NULL args fail",
         !descriptor_infer_network(NULL, &net) &&
             !descriptor_infer_network(wpkh84(), NULL));
+
+  const char *mainnet_desc = wpkh84();
+  char *address = NULL;
+  check("wallet switches to regtest",
+        key_set_network(true) && wallet_init(WALLET_NETWORK_REGTEST));
+  check("xpub descriptor on a regtest wallet is a network mismatch",
+        run(mainnet_desc) == VALIDATION_NETWORK_MISMATCH);
+  check("tpub descriptor on a regtest wallet gives bcrt addresses",
+        run(testnet_desc) == VALIDATION_SUCCESS && registry_count() == 1 &&
+            wally_descriptor_to_address(registry_get(0)->desc, 0, 0, 0, 0,
+                                        &address) == WALLY_OK &&
+            strncmp(address, "bcrt1", 5) == 0);
+  wally_free_string(address);
+  registry_clear();
+  check("wallet switches back to mainnet",
+        key_set_network(false) && wallet_init(WALLET_NETWORK_MAINNET));
 }
 
 static void test_dedup(void) {

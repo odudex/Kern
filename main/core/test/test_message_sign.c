@@ -10,6 +10,9 @@
 #include "core/key.h"
 #include "core/message_sign.h"
 #include "core/secp_hardening.h"
+#include "core/wallet.h"
+
+wallet_network_t wallet_get_network(void) { return WALLET_NETWORK_MAINNET; }
 
 static int tests_passed = 0;
 static int tests_failed = 0;

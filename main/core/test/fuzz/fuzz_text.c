@@ -3,12 +3,15 @@
 #include "core/message_sign.h"
 #include "core/multisig_setup.h"
 #include "core/payload_classify.h"
+#include "core/wallet.h"
 #include "fuzz.h"
 #include "utils/text_file.h"
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
 #include <wally_core.h>
+
+wallet_network_t wallet_get_network(void) { return WALLET_NETWORK_MAINNET; }
 
 void fuzz_load_test_key(void) {
   static bool done;

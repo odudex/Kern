@@ -16,6 +16,8 @@ int wallet_descriptor_parse(const char *descriptor,
 }
 
 uint32_t wallet_wally_network_of(wallet_network_t network) {
+  if (network == WALLET_NETWORK_REGTEST)
+    return WALLY_NETWORK_BITCOIN_REGTEST;
   return network == WALLET_NETWORK_MAINNET ? WALLY_NETWORK_BITCOIN_MAINNET
                                            : WALLY_NETWORK_BITCOIN_TESTNET;
 }
