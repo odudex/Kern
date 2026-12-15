@@ -21,7 +21,7 @@ void scan_message_create_display(void) {
   }
 
   wallet_network_t net = wallet_get_network();
-  bool testnet = (net == WALLET_NETWORK_TESTNET);
+  bool testnet = (net != WALLET_NETWORK_MAINNET);
 
   char *address = NULL;
   if (!message_sign_get_address(scan_ctx.message.derivation_path, testnet,

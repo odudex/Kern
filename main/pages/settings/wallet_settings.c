@@ -27,7 +27,8 @@
  * setting row. Each is a string literal — settings_row_* stores the
  * pointer, doesn't copy. */
 static const char *NETWORK_HELP =
-    "Mainnet for live Bitcoin; Testnet for development and testing. "
+    "Mainnet for live Bitcoin; Testnet, which covers Signet, or Regtest for "
+    "development and testing. "
     "Wallet attributes (descriptor, addresses) are derived per-network.";
 static const char *PERMISSIVE_HELP =
     "Allow signing for unknown derivation paths after on-screen "
@@ -84,7 +85,7 @@ static bool reinit_wallet(void) {
     return false;
   }
   secp_blind_refresh();
-  registry_init(s.selected_network == WALLET_NETWORK_TESTNET);
+  registry_init(s.selected_network != WALLET_NETWORK_MAINNET);
   g_settings_applied = true;
   descriptor_loader_show_rejected_notice();
   return true;
@@ -99,7 +100,7 @@ static bool apply_passphrase(const char *passphrase) {
     dialog_show_error_timeout("Failed to get mnemonic", s.return_callback, 0);
     return false;
   }
-  bool is_testnet = (s.selected_network == WALLET_NETWORK_TESTNET);
+  bool is_testnet = (s.selected_network != WALLET_NETWORK_MAINNET);
   wallet_unload();
   bool loaded = key_load_from_mnemonic(mnemonic, passphrase, is_testnet);
   SECURE_FREE_STRING(mnemonic);
@@ -112,14 +113,13 @@ static bool apply_passphrase(const char *passphrase) {
 
 static bool apply_network(void) {
   wallet_cleanup();
-  return key_set_network(s.selected_network == WALLET_NETWORK_TESTNET) &&
+  return key_set_network(s.selected_network != WALLET_NETWORK_MAINNET) &&
          reinit_wallet();
 }
 
 static void network_dropdown_cb(lv_event_t *e) {
-  uint16_t sel = lv_dropdown_get_selected(lv_event_get_target(e));
   wallet_network_t new_network =
-      (sel == 0) ? WALLET_NETWORK_MAINNET : WALLET_NETWORK_TESTNET;
+      (wallet_network_t)lv_dropdown_get_selected(lv_event_get_target(e));
   if (new_network != s.selected_network) {
     s.selected_network = new_network;
     if (apply_network())
@@ -188,9 +188,7 @@ static void refresh_wallet_attributes(void) {
   s.selected_network = wallet_get_network();
 
   if (s.network_dropdown)
-    lv_dropdown_set_selected(
-        s.network_dropdown,
-        (s.selected_network == WALLET_NETWORK_MAINNET) ? 0 : 1);
+    lv_dropdown_set_selected(s.network_dropdown, s.selected_network);
 }
 
 static void descriptor_btn_cb(lv_event_t *e) {
@@ -273,9 +271,9 @@ void wallet_settings_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
   distribute_item(
       settings_row_action(content, "Descriptors", descriptor_btn_cb));
 
+  // Options in wallet_network_t order
   lv_obj_t *net_row = settings_row_dropdown(
-      content, "Network", "Mainnet\nTestnet",
-      (s.selected_network == WALLET_NETWORK_MAINNET) ? 0 : 1,
+      content, "Network", "Mainnet\nTestnet\nRegtest", s.selected_network,
       network_dropdown_cb, "Network", NETWORK_HELP);
   distribute_item(net_row);
   s.network_dropdown = settings_row_get_widget(net_row);

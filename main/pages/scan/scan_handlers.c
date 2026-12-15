@@ -84,7 +84,7 @@ static void mnemonic_confirm_cb(bool confirmed, void *user_data) {
 
   // Load new mnemonic (no passphrase, will use current network)
   if (!key_load_from_mnemonic(scan_ctx.scanned_mnemonic, NULL,
-                              net == WALLET_NETWORK_TESTNET)) {
+                              net != WALLET_NETWORK_MAINNET)) {
     SECURE_FREE_STRING(scan_ctx.scanned_mnemonic);
     dialog_show_error_timeout("Failed to load mnemonic", scan_ctx.return_cb, 0);
     return;
@@ -98,7 +98,7 @@ static void mnemonic_confirm_cb(bool confirmed, void *user_data) {
   }
 
   secp_blind_refresh();
-  registry_init(net == WALLET_NETWORK_TESTNET);
+  registry_init(net != WALLET_NETWORK_MAINNET);
 
   SECURE_FREE_STRING(scan_ctx.scanned_mnemonic);
 

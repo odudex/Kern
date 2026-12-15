@@ -32,7 +32,7 @@ lv_obj_t *ui_fingerprint_create(lv_obj_t *parent, lv_color_t color);
 
 /**
  * Create the key info header: the fingerprint in highlight_color(), followed
- * by a "testnet" label when the wallet is on testnet.
+ * by a "testnet" or "regtest" label when the wallet is on one.
  *
  * @param parent Parent LVGL object
  * @return Container object, or NULL on failure

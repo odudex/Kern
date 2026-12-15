@@ -5,6 +5,7 @@
 #include "../../core/miniscript_policy.h"
 #include "../../core/multisig_setup.h"
 #include "../../core/registry.h"
+#include "../../core/settings.h"
 #include "../../core/storage.h"
 #include "../../core/wallet.h"
 #include "../../qr/parser.h"
@@ -815,6 +816,10 @@ void descriptor_loader_process_string_watch_only(
     return;
   }
 
+  // Test chain keys do not tell which chain: the Network setting does
+  if (net == WALLET_NETWORK_TESTNET &&
+      settings_get_network() == WALLET_NETWORK_REGTEST)
+    net = WALLET_NETWORK_REGTEST;
   wallet_set_watch_only(net);
   session_cleanup_register(descriptor_validation_cancel);
   descriptor_validate_and_load_watch_only(

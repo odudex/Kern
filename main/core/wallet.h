@@ -46,6 +46,8 @@ KERN_WARN_UNUSED_RESULT uint32_t wallet_wally_other_network(uint32_t network);
 KERN_WARN_UNUSED_RESULT bool wallet_init(wallet_network_t network);
 KERN_WARN_UNUSED_RESULT bool wallet_is_initialized(void);
 wallet_network_t wallet_get_network(void);
+// "Mainnet", "Testnet" or "Regtest"
+const char *wallet_network_name(wallet_network_t network);
 // Segwit address prefix on mainnet or, for is_testnet, on the wallet's chain
 static inline const char *wallet_segwit_hrp(bool is_testnet) {
   if (!is_testnet)
