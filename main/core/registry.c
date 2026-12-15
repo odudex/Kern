@@ -333,25 +333,6 @@ bool registry_entry_is_descriptor(const registry_entry_t *entry,
   return same;
 }
 
-bool registry_session_has_duplicate(const char *descriptor_str, char *out_id,
-                                    size_t out_id_size) {
-  if (out_id && out_id_size > 0)
-    out_id[0] = '\0';
-  if (!descriptor_str)
-    return false;
-  uint32_t net = wallet_wally_network();
-  struct wally_descriptor *desc = NULL;
-  if (wallet_descriptor_parse(descriptor_str, NULL, net, &desc) != WALLY_OK &&
-      wallet_descriptor_parse(descriptor_str, NULL,
-                              wallet_wally_other_network(net),
-                              &desc) != WALLY_OK)
-    return false;
-  bool found =
-      registry_session_has_duplicate_scripts(desc, out_id, out_id_size);
-  wally_descriptor_free(desc);
-  return found;
-}
-
 /* Whether `tail` is `key`'s child path expanded at `multi_index`, taking the
  * wildcard's value from `tail` itself. */
 static bool own_key_matches_tail(const registry_own_key_t *key,

@@ -1,10 +1,13 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <wally_address.h>
 #include <wally_core.h>
+#include <wally_descriptor.h>
 
 #include "core/descriptor_checksum.h"
 #include "core/registry.h"
+#include "core/wallet.h"
 
 static int tests_passed = 0;
 static int tests_failed = 0;
@@ -38,6 +41,17 @@ int registry_stub_storage_load_calls(void);
   "LteoGVky7D3UKDP9QyrLprQ3VCECoY49yfdDEHGCtMMj92pReUsQ"
 
 #define DESC_WPKH "wpkh([00000000/84'/0'/0']" XPUB_84 "/<0;1>/*)#d9qwe873"
+
+static bool session_has_duplicate(const char *descriptor_str, char *id,
+                                  size_t id_size) {
+  struct wally_descriptor *desc = NULL;
+  bool found = wallet_descriptor_parse(descriptor_str, NULL,
+                                       WALLY_NETWORK_BITCOIN_MAINNET,
+                                       &desc) == WALLY_OK &&
+               registry_session_has_duplicate_scripts(desc, id, id_size);
+  wally_descriptor_free(desc);
+  return found;
+}
 
 int main(void) {
   /* The host libwally hashes through PSA, as the device does, which needs
@@ -548,8 +562,8 @@ int main(void) {
     registry_add_from_string("session", DESC_WPKH, STORAGE_FLASH, false);
 
     char duplicate_id[REGISTRY_ID_MAX_LEN];
-    bool duplicate = registry_session_has_duplicate(DESC_WPKH, duplicate_id,
-                                                    sizeof(duplicate_id));
+    bool duplicate =
+        session_has_duplicate(DESC_WPKH, duplicate_id, sizeof(duplicate_id));
 
     TEST("session duplicate: found in RAM");
     if (duplicate) {
@@ -566,9 +580,9 @@ int main(void) {
     }
 
     duplicate_id[0] = '\0';
-    duplicate = registry_session_has_duplicate(
-        "wpkh([00000000/84'/0'/0']" XPUB_84 "/<0;1>/*)", duplicate_id,
-        sizeof(duplicate_id));
+    duplicate =
+        session_has_duplicate("wpkh([00000000/84'/0'/0']" XPUB_84 "/<0;1>/*)",
+                              duplicate_id, sizeof(duplicate_id));
 
     TEST("session duplicate: checksum match ignores checksum serialization");
     if (duplicate && strcmp(duplicate_id, "session") == 0) {
@@ -578,9 +592,9 @@ int main(void) {
     }
 
     duplicate_id[0] = '\0';
-    duplicate = registry_session_has_duplicate(
-        "wpkh([00000000/84h/0h/0h]" XPUB_84 "/<0;1>/*)", duplicate_id,
-        sizeof(duplicate_id));
+    duplicate =
+        session_has_duplicate("wpkh([00000000/84h/0h/0h]" XPUB_84 "/<0;1>/*)",
+                              duplicate_id, sizeof(duplicate_id));
 
     TEST("session duplicate: checksum match ignores h/apostrophe path style");
     if (duplicate && strcmp(duplicate_id, "session") == 0) {
@@ -591,14 +605,14 @@ int main(void) {
 
     /* Spellings of one wallet that the text checksum told apart. */
     TEST("session duplicate: uppercase fingerprint");
-    if (registry_session_has_duplicate(
-            "wpkh([00000000/84'/0'/0']" XPUB_84 "/<0;1>/*)", NULL, 0) &&
+    if (session_has_duplicate("wpkh([00000000/84'/0'/0']" XPUB_84 "/<0;1>/*)",
+                              NULL, 0) &&
         registry_add_from_string(
             "ms",
             "wsh(sortedmulti(2,[00000000/48'/0'/0'/2']" XPUB_84
             "/<0;1>/*,[AABBCCDD/48'/0'/0'/2']" XPUB_86 "/<0;1>/*))",
             STORAGE_FLASH, false) &&
-        registry_session_has_duplicate(
+        session_has_duplicate(
             "wsh(sortedmulti(2,[00000000/48'/0'/0'/2']" XPUB_84
             "/<0;1>/*,[aabbccdd/48'/0'/0'/2']" XPUB_86 "/<0;1>/*))",
             duplicate_id, sizeof(duplicate_id)) &&
@@ -609,7 +623,7 @@ int main(void) {
     }
 
     TEST("session duplicate: sortedmulti keys in another order");
-    if (registry_session_has_duplicate(
+    if (session_has_duplicate(
             "wsh(sortedmulti(2,[aabbccdd/48'/0'/0'/2']" XPUB_86
             "/<0;1>/*,[00000000/48'/0'/0'/2']" XPUB_84 "/<0;1>/*))",
             duplicate_id, sizeof(duplicate_id)) &&
@@ -620,8 +634,8 @@ int main(void) {
     }
 
     TEST("session duplicate: key written without its origin");
-    if (registry_session_has_duplicate("wpkh(" XPUB_84 "/<0;1>/*)",
-                                       duplicate_id, sizeof(duplicate_id)) &&
+    if (session_has_duplicate("wpkh(" XPUB_84 "/<0;1>/*)", duplicate_id,
+                              sizeof(duplicate_id)) &&
         strcmp(duplicate_id, "session") == 0) {
       PASS();
     } else {
@@ -629,8 +643,8 @@ int main(void) {
     }
 
     TEST("session duplicate: swapped receive and change is another wallet");
-    if (!registry_session_has_duplicate(
-            "wpkh([00000000/84'/0'/0']" XPUB_84 "/<1;0>/*)", NULL, 0)) {
+    if (!session_has_duplicate("wpkh([00000000/84'/0'/0']" XPUB_84 "/<1;0>/*)",
+                               NULL, 0)) {
       PASS();
     } else {
       FAIL("<1;0> should not match <0;1>");

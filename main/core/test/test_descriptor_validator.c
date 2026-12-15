@@ -1179,9 +1179,8 @@ static void test_generation_guard(void) {
   stale_proceed(true, NULL);
   check("stale confirmation from the abandoned flow is ignored",
         done_calls == 1 && registry_count() == 1);
-  char dup[REGISTRY_ID_MAX_LEN];
   check("abandoned descriptor was never registered",
-        !registry_session_has_duplicate(wpkh84(), dup, sizeof(dup)));
+        !registry_entry_is_descriptor(registry_get(0), wpkh84()));
 
   capture_reset();
   info_auto = false;
