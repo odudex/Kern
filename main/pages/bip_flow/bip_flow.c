@@ -18,7 +18,6 @@
 #include "../shared/address_checker.h"
 #include "../shared/descriptor_loader.h"
 #include "../shared/qr_viewer.h"
-#include "bbqr.h"
 #include "bip388.h"
 #include <bip377.h>
 #include <esp_app_desc.h>
@@ -131,7 +130,7 @@ static void return_from_signing_response(void) {
 }
 
 static void show_response_sized(bip377_response *response,
-                                void (*done_cb)(void), int max_chars) {
+                                void (*done_cb)(void), int density_divisor) {
   size_t encoded_len = 0;
   uint8_t *encoded = NULL;
   bool ok =
@@ -146,19 +145,11 @@ static void show_response_sized(bip377_response *response,
     return;
   }
 
-  BBQrParts *parts =
-      settings_get_response_compression()
-          ? bbqr_encode(encoded, encoded_len, BBQR_TYPE_BINARY, max_chars)
-          : bbqr_encode_hex(encoded, encoded_len, BBQR_TYPE_BINARY, max_chars);
+  bool shown = qr_viewer_page_create_with_binary(
+      ctx.parent, encoded, encoded_len, !settings_get_response_compression(),
+      density_divisor, "Response QR", done_cb);
   free(encoded);
-  if (!parts) {
-    cleanup_request();
-    dialog_show_error_timeout("Failed to encode response QR", ctx.return_cb, 0);
-    return;
-  }
-
-  if (!qr_viewer_page_create_with_bbqr_parts(ctx.parent, parts, "Response QR",
-                                             done_cb)) {
+  if (!shown) {
     cleanup_request();
     dialog_show_error_timeout("Failed to display response", ctx.return_cb, 0);
     return;
@@ -168,7 +159,7 @@ static void show_response_sized(bip377_response *response,
 
 static void show_response_with_done(bip377_response *response,
                                     void (*done_cb)(void)) {
-  show_response_sized(response, done_cb, settings_get_qr_density());
+  show_response_sized(response, done_cb, 1);
 }
 
 static void show_response(bip377_response *response) {
@@ -332,9 +323,7 @@ static void get_keys_confirm_cb(bool confirmed, void *user_data) {
                      &response.body.keys.version,
                      &response.body.keys.capabilities);
   // A quarter of the data per frame: half the modules per side, twice as big
-  int max_chars = settings_get_qr_density() / 4;
-  show_response_sized(&response, return_from_response,
-                      max_chars < QR_DENSITY_MIN ? QR_DENSITY_MIN : max_chars);
+  show_response_sized(&response, return_from_response, 4);
   free_keys(keys, n);
 }
 
