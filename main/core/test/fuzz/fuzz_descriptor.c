@@ -42,7 +42,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
 
   registry_clear();
   sink += registry_add_from_string("f", text, STORAGE_FLASH, false);
-  sink += registry_session_has_duplicate(text, NULL, 0);
+  if (registry_count())
+    sink += registry_entry_is_descriptor(registry_get(0), text);
   registry_clear();
   sink += descriptor_validate_keyed(text, NULL);
 

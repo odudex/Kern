@@ -447,7 +447,7 @@ static void test_registry_persistence(void) {
   check("stored container opens with the loaded key",
         bip138_backup_decrypt(stub_files[0].data, stub_files[0].len, &recovered,
                               NULL, NULL) &&
-            registry_session_has_duplicate(recovered, NULL, 0));
+            registry_entry_is_descriptor(registry_get(0), recovered));
   free(recovered);
 
   parse_calls = 0;
