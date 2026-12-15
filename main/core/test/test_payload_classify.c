@@ -14,7 +14,10 @@
 #include "core/entropy_pool.h"
 #include "core/kef.h"
 #include "core/payload_classify.h"
+#include "core/wallet.h"
 #include "qr/seedqr.h"
+
+wallet_network_t wallet_get_network(void) { return WALLET_NETWORK_MAINNET; }
 
 static int failures = 0;
 
@@ -63,6 +66,16 @@ static void test_address_detection(void) {
         payload_detect_address_network(
             "bitcoin:tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx?label=test") ==
             PAYLOAD_ADDRESS_TESTNET);
+
+  /* Regtest bech32; base58 is shared by the two test chains */
+  check(
+      "regtest P2WSH",
+      payload_detect_address_network(
+          "bcrt1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3qzf4jry") ==
+          PAYLOAD_ADDRESS_REGTEST);
+  check("testnet legacy P2PKH is a regtest address too",
+        payload_detect_address_network("mipcBbFg9gMiCh81Kj8tqqdgoZub1ZJRfn") ==
+            (PAYLOAD_ADDRESS_TESTNET | PAYLOAD_ADDRESS_REGTEST));
 
   /* Invalid / empty */
   check("garbage is NONE", payload_detect_address_network("not-an-address") ==

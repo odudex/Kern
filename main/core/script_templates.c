@@ -1,4 +1,5 @@
 #include "script_templates.h"
+#include "wallet.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -155,7 +156,7 @@ char *script_template_address_from_spk(const unsigned char *script,
     return NULL;
 
   char *address = NULL;
-  const char *hrp = is_testnet ? "tb" : "bc";
+  const char *hrp = wallet_segwit_hrp(is_testnet);
   uint32_t network = is_testnet ? WALLY_NETWORK_BITCOIN_TESTNET
                                 : WALLY_NETWORK_BITCOIN_MAINNET;
 

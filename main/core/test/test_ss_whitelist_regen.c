@@ -5,6 +5,9 @@
 
 #include "core/key.h"
 #include "core/ss_whitelist.h"
+#include "core/wallet.h"
+
+wallet_network_t wallet_get_network(void) { return WALLET_NETWORK_MAINNET; }
 
 static int tests_passed = 0;
 static int tests_failed = 0;

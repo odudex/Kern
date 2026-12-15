@@ -3,6 +3,7 @@
 #include "psbt.h"
 #include "psbt_internal.h"
 #include "script_templates.h"
+#include "wallet.h"
 #include <string.h>
 #include <wally_address.h>
 #include <wally_bip32.h>
@@ -541,8 +542,8 @@ char *psbt_output_destination(const unsigned char *spk, size_t spk_len,
 
   *kind = PSBT_DEST_UNKNOWN_WITNESS;
   if (psbt_spk_is_witness_program(spk, spk_len) &&
-      wally_addr_segwit_from_bytes(spk, spk_len, is_testnet ? "tb" : "bc", 0,
-                                   &dest) == WALLY_OK)
+      wally_addr_segwit_from_bytes(spk, spk_len, wallet_segwit_hrp(is_testnet),
+                                   0, &dest) == WALLY_OK)
     return dest;
 
   *kind = PSBT_DEST_SCRIPT;

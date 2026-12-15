@@ -15,6 +15,7 @@
 #include "core/message_sign.h"
 #include "core/psbt.h"
 #include "core/script_templates.h"
+#include "core/wallet.h"
 
 /* psbt_classify.c pulls in the whole classification stack; the address helper
  * is a one-line wrapper, so stub it the same way here. */
@@ -22,6 +23,8 @@ char *psbt_scriptpubkey_to_address(const unsigned char *script,
                                    size_t script_len, bool is_testnet) {
   return script_template_address_from_spk(script, script_len, is_testnet);
 }
+
+wallet_network_t wallet_get_network(void) { return WALLET_NETWORK_MAINNET; }
 
 static int tests_passed = 0;
 static int tests_failed = 0;

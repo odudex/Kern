@@ -171,6 +171,7 @@ void descriptor_validate_and_load_persistent(
  * Writes the network to *network_out and returns true on success; returns false
  * if the descriptor parses on neither (xpub keys parse only on mainnet, tpub
  * only on testnet, so the result is unambiguous for extended-key descriptors).
+ * Testnet stands for regtest too, whose keys are the same.
  */
 KERN_WARN_UNUSED_RESULT bool
 descriptor_infer_network(const char *descriptor_str,

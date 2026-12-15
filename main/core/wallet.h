@@ -9,6 +9,8 @@
 typedef enum {
   WALLET_NETWORK_MAINNET = 0,
   WALLET_NETWORK_TESTNET = 1,
+  // Testnet in all but the segwit address prefix
+  WALLET_NETWORK_REGTEST = 2,
 } wallet_network_t;
 
 /* Network a device starts on when nothing has been stored yet. Kern is a
@@ -34,7 +36,8 @@ wallet_descriptor_parse(const char *descriptor, const struct wally_map *vars_in,
                         uint32_t network, struct wally_descriptor **output);
 
 /* libwally's WALLY_NETWORK_BITCOIN_* constant for a wallet network, for the
- * loaded wallet's network, and for the other of the two. */
+ * loaded wallet's network, and for one whose keys have the other version:
+ * mainnet for a test network, testnet for mainnet. */
 KERN_WARN_UNUSED_RESULT uint32_t
 wallet_wally_network_of(wallet_network_t network);
 KERN_WARN_UNUSED_RESULT uint32_t wallet_wally_network(void);
@@ -43,6 +46,12 @@ KERN_WARN_UNUSED_RESULT uint32_t wallet_wally_other_network(uint32_t network);
 KERN_WARN_UNUSED_RESULT bool wallet_init(wallet_network_t network);
 KERN_WARN_UNUSED_RESULT bool wallet_is_initialized(void);
 wallet_network_t wallet_get_network(void);
+// Segwit address prefix on mainnet or, for is_testnet, on the wallet's chain
+static inline const char *wallet_segwit_hrp(bool is_testnet) {
+  if (!is_testnet)
+    return "bc";
+  return wallet_get_network() == WALLET_NETWORK_REGTEST ? "bcrt" : "tb";
+}
 // False for a path of the other network: one with its hardened coin type
 KERN_WARN_UNUSED_RESULT bool wallet_path_on_network(const uint32_t *path,
                                                     size_t depth);

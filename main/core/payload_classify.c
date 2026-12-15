@@ -56,11 +56,15 @@ payload_address_network_t payload_detect_address_network(const char *data) {
                                     sizeof(script), &written) == WALLY_OK) {
     result = PAYLOAD_ADDRESS_MAINNET;
   } else if (wally_addr_segwit_to_bytes(addr, "tb", 0, script, sizeof(script),
-                                        &written) == WALLY_OK ||
-             wally_address_to_scriptpubkey(addr, WALLY_NETWORK_BITCOIN_TESTNET,
+                                        &written) == WALLY_OK) {
+    result = PAYLOAD_ADDRESS_TESTNET;
+  } else if (wally_addr_segwit_to_bytes(addr, "bcrt", 0, script, sizeof(script),
+                                        &written) == WALLY_OK) {
+    result = PAYLOAD_ADDRESS_REGTEST;
+  } else if (wally_address_to_scriptpubkey(addr, WALLY_NETWORK_BITCOIN_TESTNET,
                                            script, sizeof(script),
                                            &written) == WALLY_OK) {
-    result = PAYLOAD_ADDRESS_TESTNET;
+    result = PAYLOAD_ADDRESS_TESTNET | PAYLOAD_ADDRESS_REGTEST;
   }
 
   free(stripped);

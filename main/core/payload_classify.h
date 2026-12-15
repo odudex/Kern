@@ -3,15 +3,19 @@
 
 #include "../utils/attributes.h"
 #include "message_sign.h"
+#include "wallet.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <wally_psbt.h>
 
+/* The networks an address is valid on, as bits: a base58 testnet address is a
+ * regtest one too. */
 typedef enum {
   PAYLOAD_ADDRESS_NONE = 0,
-  PAYLOAD_ADDRESS_MAINNET,
-  PAYLOAD_ADDRESS_TESTNET,
+  PAYLOAD_ADDRESS_MAINNET = 1 << WALLET_NETWORK_MAINNET,
+  PAYLOAD_ADDRESS_TESTNET = 1 << WALLET_NETWORK_TESTNET,
+  PAYLOAD_ADDRESS_REGTEST = 1 << WALLET_NETWORK_REGTEST,
 } payload_address_network_t;
 
 typedef enum {
@@ -32,7 +36,7 @@ typedef struct {
   /* PAYLOAD_KIND_PSBT: owned parsed PSBT. */
   struct wally_psbt *psbt;
   bool psbt_is_base64;
-  /* PAYLOAD_KIND_ADDRESS: detected Bitcoin network. */
+  /* PAYLOAD_KIND_ADDRESS: PAYLOAD_ADDRESS_* bits of its networks. */
   payload_address_network_t address_network;
   /* PAYLOAD_KIND_KEF: owned raw KEF envelope bytes. */
   uint8_t *kef_envelope;
@@ -47,7 +51,7 @@ bool payload_is_bluewallet_descriptor(const char *data);
 bool payload_looks_like_psbt(const uint8_t *data, size_t len);
 
 /* Detect whether `data` is a Bitcoin address (optionally prefixed with
- * "bitcoin:" and followed by a BIP21 "?..." query) and return its network. */
+ * "bitcoin:" and followed by a BIP21 "?..." query) and return its networks. */
 payload_address_network_t payload_detect_address_network(const char *data);
 
 /* Classify a NUL-terminated QR or normalized file payload (which may contain

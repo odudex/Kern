@@ -13,7 +13,8 @@ struct wally_descriptor;
 /* Longest scriptPubKey an address decodes to (a 40-byte witness program). */
 #define ADDRESS_MATCH_SPK_MAX 42
 
-/* Decode `address` into the scriptPubKey it pays on the given network:
+/* Decode `address` into the scriptPubKey it pays on mainnet or, for
+ * is_testnet, on the wallet's test chain (a bcrt address on regtest only):
  * bech32/bech32m in either all-lower or all-upper case, or base58check.
  * Matching is done on these bytes, never on the text: base58 is
  * case-sensitive, so a case variant that passes the checksum pays someone

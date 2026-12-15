@@ -1,6 +1,7 @@
 #include "address_match.h"
 #include "descriptor_branch.h"
 #include "psbt_internal.h"
+#include "wallet.h"
 #include <stdlib.h>
 #include <string.h>
 #include <wally_address.h>
@@ -12,7 +13,7 @@ bool address_match_decode(const char *address, bool is_testnet, uint8_t *spk,
   if (!address || !spk || !spk_len)
     return false;
   size_t written = 0;
-  if (wally_addr_segwit_to_bytes(address, is_testnet ? "tb" : "bc", 0, spk,
+  if (wally_addr_segwit_to_bytes(address, wallet_segwit_hrp(is_testnet), 0, spk,
                                  spk_cap, &written) != WALLY_OK &&
       wally_address_to_scriptpubkey(address,
                                     is_testnet ? WALLY_NETWORK_BITCOIN_TESTNET
