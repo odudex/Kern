@@ -94,7 +94,7 @@ static lv_obj_t *find_label(lv_obj_t *root, const char *text) {
 }
 
 static void load_key_on(unsigned seed, wallet_network_t network) {
-  bool testnet = network == WALLET_NETWORK_TESTNET;
+  bool testnet = network != WALLET_NETWORK_MAINNET;
   wallet_unload();
   assert(key_load_from_mnemonic(mnemonics[seed], NULL, testnet));
   assert(wallet_init(network));
@@ -705,37 +705,49 @@ static void test_unhardened_coin_type(void) {
   finish();
 }
 
-/* Kern has no regtest setting: a testnet wallet answers a regtest address
- * with the regtest form of its own */
-static void test_regtest_address(void) {
-  char descriptor[256], fp[9], tb[ADDRESS_MAX], bcrt[ADDRESS_MAX];
+/* Regtest is a setting of its own: a testnet and a regtest wallet each verify
+ * the address of their network and refuse the other's */
+static void test_regtest_address(const char *mainnet_desc) {
+  char descriptor[256], other[256], fp[9], tb[ADDRESS_MAX], bcrt[ADDRESS_MAX];
   char *tpub = NULL;
   load_key_on(0, WALLET_NETWORK_TESTNET);
   assert(key_get_fingerprint_hex(fp) && key_get_xpub("m/84'/1'/0'", &tpub));
   snprintf(descriptor, sizeof(descriptor), "wpkh([%s/84'/1'/0']%s/<0;1>/*)", fp,
            tpub);
   wally_free_string(tpub);
-  assert(registry_add_from_string("test", descriptor, STORAGE_FLASH, false));
+  assert(key_get_xpub("m/84'/1'/1'", &tpub));
+  snprintf(other, sizeof(other), "wpkh([%s/84'/1'/1']%s/<0;1>/*)", fp, tpub);
+  wally_free_string(tpub);
   address_of(descriptor, WALLY_NETWORK_BITCOIN_TESTNET, tb);
-  address_on(tb, "tb", "bcrt", bcrt);
+  address_of(descriptor, WALLY_NETWORK_BITCOIN_REGTEST, bcrt);
 
+  assert(registry_add_from_string("test", descriptor, STORAGE_FLASH, false));
   start_verify_address("test", NULL, tb);
   assert(find_label(lv_screen_active(), tb));
   approve_address("test receive #0");
   expect_address(tb);
   finish();
+  start_verify_address("test", NULL, bcrt);
+  expect_error(BIP377_RESPONSE_ERROR_NETWORK_MISMATCH);
+  finish();
 
+  load_key_on(0, WALLET_NETWORK_REGTEST);
+  assert(registry_add_from_string("test", descriptor, STORAGE_FLASH, false));
   start_verify_address("test", NULL, bcrt);
   assert(find_label(lv_screen_active(), bcrt));
   approve_address("test receive #0");
   expect_address(bcrt);
   finish();
-
-  address_on(tb, "tb", "bc", bcrt);
-  start_verify_address("test", NULL, bcrt);
+  start_verify_address("test", NULL, tb);
   expect_error(BIP377_RESPONSE_ERROR_NETWORK_MISMATCH);
   finish();
-  puts("PASS: a regtest address is verified, and answered, as a regtest one");
+  start_verify("test", mainnet_desc);
+  expect_error(BIP377_RESPONSE_ERROR_NETWORK_MISMATCH);
+  finish();
+  start_verify("Coordinator name", other);
+  expect_error(BIP377_RESPONSE_ERROR_UNKNOWN_DESCRIPTOR_ALIAS);
+  finish();
+  puts("PASS: a regtest address is verified on regtest alone");
 }
 
 static void test_get_keys(void) {
@@ -748,6 +760,8 @@ static void test_get_keys(void) {
   test_unhardened_coin_type();
   check_exported_keys(0);
   load_key_on(0, WALLET_NETWORK_TESTNET);
+  check_exported_keys(1);
+  load_key_on(0, WALLET_NETWORK_REGTEST);
   check_exported_keys(1);
   puts("PASS: Get Keys exports the keys of the wallet's network, 64 at most");
 }
@@ -779,7 +793,7 @@ int main(void) {
   test_get_info_max_message();
   test_register(own);
   test_get_keys();
-  test_regtest_address();
+  test_regtest_address(own);
   lvgl_port_unlock();
   puts("BIP flow regression passed.");
   return 0;
