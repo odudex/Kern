@@ -612,4 +612,17 @@ if(NOT APPLE)
     target_compile_options(kern_sim_scan_registry PRIVATE -UNDEBUG)
     add_test(NAME scan_registry COMMAND kern_sim_scan_registry)
     set_tests_properties(scan_registry PROPERTIES TIMEOUT 30)
+
+    add_executable(kern_sim_bip_flow
+        tests/bip_flow.c
+        ../components/secure_memory/secure_memory.c
+        $<TARGET_OBJECTS:kern_sim_runtime>)
+    foreach(prop INCLUDE_DIRECTORIES COMPILE_DEFINITIONS COMPILE_OPTIONS LINK_LIBRARIES LINK_OPTIONS)
+        get_target_property(test_${prop} kern_simulator ${prop})
+        set_property(TARGET kern_sim_bip_flow PROPERTY ${prop} "${test_${prop}}")
+    endforeach()
+    target_compile_options(kern_sim_bip_flow PRIVATE -UNDEBUG)
+    target_link_options(kern_sim_bip_flow PRIVATE -Wl,--wrap=qr_viewer_page_create_with_binary)
+    add_test(NAME bip_flow COMMAND kern_sim_bip_flow)
+    set_tests_properties(bip_flow PROPERTIES TIMEOUT 30)
 endif()
