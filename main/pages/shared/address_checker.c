@@ -129,7 +129,7 @@ static void perform_sweep(void) {
 
 static void perform_sweep_deferred(lv_timer_t *timer) {
   (void)timer;
-  bool is_testnet = (wallet_get_network() == WALLET_NETWORK_TESTNET);
+  bool is_testnet = (wallet_get_network() != WALLET_NETWORK_MAINNET);
   const registry_entry_t *reg_entry = NULL;
 
   if (ac_source.source >= 4) {
@@ -202,7 +202,7 @@ void address_checker_check(const char *raw_content, void (*found_cb)(void),
   }
 
   bool valid = address_match_decode(
-      content, wallet_get_network() == WALLET_NETWORK_TESTNET, checked_spk,
+      content, wallet_get_network() != WALLET_NETWORK_MAINNET, checked_spk,
       sizeof(checked_spk), &checked_spk_len);
   free(content);
   if (!valid) {

@@ -120,16 +120,20 @@ static void finish_dispatch(char *qr_content, size_t qr_content_len,
       return;
 
     case PAYLOAD_KIND_ADDRESS: {
-      bool addr_is_mainnet = (c.address_network == PAYLOAD_ADDRESS_MAINNET);
-      bool wallet_is_mainnet = (wallet_get_network() == WALLET_NETWORK_MAINNET);
+      wallet_network_t net = wallet_get_network();
+      unsigned on = c.address_network;
       payload_classify_free(&c);
-      if (addr_is_mainnet == wallet_is_mainnet) {
+      if (on & (1u << net)) {
         scan_handle_address(qr_content);
       } else {
-        dialog_show_error_timeout(
-            addr_is_mainnet ? "Address is for Mainnet, wallet is on Testnet"
-                            : "Address is for Testnet, wallet is on Mainnet",
-            scan_ctx.return_cb, 3000);
+        wallet_network_t of =
+            on & PAYLOAD_ADDRESS_MAINNET   ? WALLET_NETWORK_MAINNET
+            : on & PAYLOAD_ADDRESS_TESTNET ? WALLET_NETWORK_TESTNET
+                                           : WALLET_NETWORK_REGTEST;
+        char msg[64];
+        snprintf(msg, sizeof(msg), "Address is for %s, wallet is on %s",
+                 wallet_network_name(of), wallet_network_name(net));
+        dialog_show_error_timeout(msg, scan_ctx.return_cb, 3000);
       }
       SECURE_FREE_STRING(qr_content);
       return;

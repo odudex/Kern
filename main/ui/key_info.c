@@ -44,10 +44,11 @@ lv_obj_t *ui_key_info_create(lv_obj_t *parent) {
     return NULL;
   }
 
-  if (wallet_is_initialized() &&
-      wallet_get_network() == WALLET_NETWORK_TESTNET) {
+  wallet_network_t network = wallet_get_network();
+  if (wallet_is_initialized() && network != WALLET_NETWORK_MAINNET) {
     lv_obj_t *net_label = lv_label_create(cont);
-    lv_label_set_text(net_label, "testnet");
+    lv_label_set_text(net_label, network == WALLET_NETWORK_REGTEST ? "regtest"
+                                                                   : "testnet");
     lv_obj_set_style_text_font(net_label, theme_font_small(), 0);
     lv_obj_set_style_text_color(net_label, good_color(), 0);
   }

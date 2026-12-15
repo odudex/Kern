@@ -231,7 +231,7 @@ static void refresh_address_list(void) {
   else
     lv_obj_clear_state(s.prev_button, LV_STATE_DISABLED);
 
-  bool is_testnet = (wallet_get_network() == WALLET_NETWORK_TESTNET);
+  bool is_testnet = (wallet_get_network() != WALLET_NETWORK_MAINNET);
   uint32_t chain = s.show_change ? 1 : 0;
 
   const registry_entry_t *reg_entry = NULL;

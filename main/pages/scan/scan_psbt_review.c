@@ -166,7 +166,7 @@ bool scan_psbt_check_mismatch(void) {
   scan_ctx.is_testnet = psbt_detect_network(scan_ctx.psbt);
 
   wallet_network_t wallet_net = wallet_get_network();
-  bool wallet_is_testnet = (wallet_net == WALLET_NETWORK_TESTNET);
+  bool wallet_is_testnet = (wallet_net != WALLET_NETWORK_MAINNET);
 
   bool network_mismatch = (scan_ctx.is_testnet != wallet_is_testnet);
 
@@ -179,7 +179,7 @@ bool scan_psbt_check_mismatch(void) {
            "PSBT requires different settings for proper change detection:\n\n"
            "  Network:  %s -> %s\n"
            "\nGo to Settings %s to update\nconfiguration before signing.",
-           wallet_is_testnet ? "Testnet" : "Mainnet",
+           wallet_network_name(wallet_net),
            scan_ctx.is_testnet ? "Testnet" : "Mainnet", LV_SYMBOL_SETTINGS);
 
   dialog_show_info("Configuration Mismatch", message, mismatch_dialog_cb, NULL,
