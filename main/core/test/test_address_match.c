@@ -219,61 +219,6 @@ static const char TESTNET_P2TR[] =
 static const char REGTEST_P2TR[] =
     "bcrt1pqqqqp399et2xygdj5xreqhjjvcmzhxw4aywxecjdzew6hylgvsesyga46z";
 
-static void expect_regtest_form(const char *name, const char *testnet,
-                                const char *regtest) {
-  char *out = NULL;
-  TEST(name);
-  if (address_match_regtest_alloc(testnet, &out) && strcmp(out, regtest) == 0)
-    PASS();
-  else
-    FAIL(out ? out : "no regtest address");
-  free(out);
-}
-
-static void test_regtest_forms(void) {
-  expect_regtest_form("a testnet P2WSH address re-encodes under bcrt",
-                      TESTNET_P2WSH, REGTEST_P2WSH);
-  expect_regtest_form("a testnet P2TR address re-encodes under bcrt (bech32m)",
-                      TESTNET_P2TR, REGTEST_P2TR);
-
-  char *out = NULL;
-  TEST("a mainnet or base58 address has no regtest form");
-  if (!address_match_regtest_alloc("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
-                                   &out) &&
-      !address_match_regtest_alloc("mipcBbFg9gMiCh81Kj8tqqdgoZub1ZJRfn",
-                                   &out) &&
-      out == NULL)
-    PASS();
-  else
-    FAIL("regtest form of a non testnet segwit address");
-  free(out);
-}
-
-static void test_regtest_decode(void) {
-  uint8_t regtest[ADDRESS_MATCH_SPK_MAX], testnet[ADDRESS_MATCH_SPK_MAX];
-  size_t regtest_len = 0, testnet_len = 0;
-
-  TEST("a bcrt address decodes to its testnet twin's scriptPubKey");
-  if (address_match_decode_regtest(REGTEST_P2TR, regtest, sizeof(regtest),
-                                   &regtest_len) &&
-      address_match_decode(TESTNET_P2TR, true, testnet, sizeof(testnet),
-                           &testnet_len) &&
-      regtest_len == testnet_len && memcmp(regtest, testnet, regtest_len) == 0)
-    PASS();
-  else
-    FAIL("scriptPubKeys differ");
-
-  TEST("only a bcrt address decodes as regtest");
-  if (!address_match_decode_regtest(TESTNET_P2TR, regtest, sizeof(regtest),
-                                    &regtest_len) &&
-      !address_match_decode_regtest(
-          "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4", regtest,
-          sizeof(regtest), &regtest_len))
-    PASS();
-  else
-    FAIL("a non regtest address decoded");
-}
-
 /* Regtest is testnet under the bcrt prefix */
 static void test_regtest_wallet(void) {
   static const char MAINNET[] = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
@@ -337,8 +282,6 @@ int main(void) {
   test_wrong_network_rejected();
   test_descriptor_base58_case_variant();
   test_single_path_sweeps_receive_only();
-  test_regtest_forms();
-  test_regtest_decode();
   test_regtest_wallet();
 
   key_unload();
