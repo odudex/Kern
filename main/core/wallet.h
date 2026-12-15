@@ -43,6 +43,9 @@ KERN_WARN_UNUSED_RESULT uint32_t wallet_wally_other_network(uint32_t network);
 KERN_WARN_UNUSED_RESULT bool wallet_init(wallet_network_t network);
 KERN_WARN_UNUSED_RESULT bool wallet_is_initialized(void);
 wallet_network_t wallet_get_network(void);
+// False for a path of the other network: one with its hardened coin type
+KERN_WARN_UNUSED_RESULT bool wallet_path_on_network(const uint32_t *path,
+                                                    size_t depth);
 void wallet_cleanup(void);
 void wallet_unload(void);
 

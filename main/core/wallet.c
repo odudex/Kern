@@ -1,5 +1,6 @@
 #include "wallet.h"
 #include "bip138_backup.h"
+#include "bip32_path.h"
 #include "key.h"
 #include "registry.h"
 
@@ -20,6 +21,11 @@ bool wallet_init(wallet_network_t network) {
 bool wallet_is_initialized(void) { return wallet_initialized; }
 
 wallet_network_t wallet_get_network(void) { return wallet_network; }
+
+bool wallet_path_on_network(const uint32_t *path, size_t depth) {
+  uint32_t other = wallet_network == WALLET_NETWORK_MAINNET ? 1 : 0;
+  return !path || depth < 2 || path[1] != (other | BIP32_PATH_HARDENED);
+}
 
 void wallet_cleanup(void) {
   wallet_initialized = false;

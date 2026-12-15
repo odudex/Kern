@@ -276,6 +276,14 @@ static void account_step_cb(lv_event_t *e) {
   render_xpub();
 }
 
+static const char *path_check_cb(const uint32_t *path, size_t depth) {
+  if (wallet_path_on_network(path, depth))
+    return NULL;
+  return wallet_get_network() == WALLET_NETWORK_MAINNET
+             ? "Path is for Testnet.\nSwitch network first."
+             : "Path is for Mainnet.\nSwitch network first.";
+}
+
 static void path_btn_cb(lv_event_t *e) {
   (void)e;
   ui_path_keypad_config_t config = {
@@ -283,6 +291,7 @@ static void path_btn_cb(lv_event_t *e) {
       .initial_path = s.miniscript_path,
       .max_depth = 10,
       .invalid_message = "Invalid derivation path",
+      .check_cb = path_check_cb,
       .submit_cb = path_submit_cb,
       .cancel_cb = NULL,
       .user_data = NULL,
