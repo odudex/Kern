@@ -736,10 +736,7 @@ void descriptor_loader_process_scanner(validation_complete_cb validation_cb,
     free(converted);
     free(descriptor_str);
   } else {
-    dialog_show_error_timeout("Unsupported descriptor format", NULL, 2000);
-    if (error_cb) {
-      error_cb();
-    }
+    dialog_show_error_timeout("Unsupported descriptor format", error_cb, 2000);
   }
 }
 

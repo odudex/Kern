@@ -316,7 +316,10 @@ descriptor_validation_cb(const descriptor_validation_outcome_t *outcome,
 }
 
 static void return_from_scanner_cb(void) {
-  descriptor_loader_process_scanner(descriptor_validation_cb, NULL, NULL);
+  if (qr_scanner_has_completed_result())
+    descriptor_loader_process_scanner(descriptor_validation_cb, NULL, NULL);
+  else
+    qr_scanner_page_destroy();
   descriptor_manager_page_show();
 }
 
