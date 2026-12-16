@@ -72,8 +72,10 @@ static void view_descriptor_cb(void) {
   if (!entry)
     return;
   char *desc_str = NULL;
-  if (!descriptor_string_from_descriptor(entry->desc, &desc_str))
+  if (!descriptor_string_from_descriptor(entry->desc, &desc_str)) {
+    dialog_show_error_timeout("Failed to read the descriptor", NULL, 0);
     return;
+  }
 
   ui_menu_hide(action_menu);
   if (detail_screen) {

@@ -43,6 +43,7 @@ esp_err_t sd_card_file_size(const char *path, size_t *size_out);
 esp_err_t sd_card_file_exists(const char *path, bool *exists);
 esp_err_t sd_card_delete_file(const char *path);
 
+/* ESP_ERR_NOT_FOUND when dir_path does not exist */
 esp_err_t sd_card_list_files(const char *dir_path, char ***files_out,
                              int *count_out);
 

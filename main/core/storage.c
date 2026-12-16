@@ -344,6 +344,9 @@ static esp_err_t item_list(const storage_item_config_t *cfg,
     int all_count = 0;
 
     ret = sd_card_list_files(cfg->sd_dir, &all_files, &all_count);
+    /* A full or read-only card may have no folder, and so no items */
+    if (ret == ESP_ERR_NOT_FOUND)
+      return ESP_OK;
     if (ret != ESP_OK)
       return ret;
 

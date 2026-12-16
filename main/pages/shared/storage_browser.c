@@ -65,6 +65,18 @@ static void back_cb(void) {
     cfg.return_cb();
 }
 
+// Why there is no menu to show: the listing failed or found nothing
+static void show_nothing_listed(esp_err_t ret) {
+  const char *loc_name = (cfg.location == STORAGE_FLASH) ? "flash" : "SD card";
+  char msg[64];
+  if (ret != ESP_OK)
+    snprintf(msg, sizeof(msg), "Could not read %s", loc_name);
+  else
+    snprintf(msg, sizeof(msg), "No %ss found on %s", cfg.item_type_name,
+             loc_name);
+  dialog_show_error_timeout(msg, back_cb, 0);
+}
+
 /* ---------- Inline delete ---------- */
 
 static int pending_delete_index = -1;
@@ -96,12 +108,7 @@ static void inline_delete_refresh_cb(void *user_data) {
 
   if (ret != ESP_OK || raw_count == 0) {
     storage_free_file_list(raw_filenames, raw_count);
-    const char *loc_name =
-        (cfg.location == STORAGE_FLASH) ? "flash" : "SD card";
-    char msg[64];
-    snprintf(msg, sizeof(msg), "No %ss found on %s", cfg.item_type_name,
-             loc_name);
-    dialog_show_error_timeout(msg, back_cb, 0);
+    show_nothing_listed(ret);
     return;
   }
 
@@ -172,6 +179,14 @@ static void build_menu(void) {
                                   LV_SYMBOL_TRASH, delete_action_cb);
   }
 
+  if (allocated_file_count > displayed_count) {
+    char more[32];
+    snprintf(more, sizeof(more), "%d more not shown",
+             allocated_file_count - displayed_count);
+    ui_menu_add_entry(browser_menu, more, entry_selected_cb);
+    ui_menu_set_entry_enabled(browser_menu, displayed_count, false);
+  }
+
   if (cfg.location == STORAGE_FLASH) {
     ui_menu_add_entry(browser_menu, "Wipe Flash", wipe_flash_cb);
     int wipe_idx = ui_menu_get_entry_count(browser_menu) - 1;
@@ -198,12 +213,7 @@ static void deferred_list_cb(lv_timer_t *timer) {
 
   if (ret != ESP_OK || raw_count == 0) {
     storage_free_file_list(raw_filenames, raw_count);
-    const char *loc_name =
-        (cfg.location == STORAGE_FLASH) ? "flash" : "SD card";
-    char msg[64];
-    snprintf(msg, sizeof(msg), "No %ss found on %s", cfg.item_type_name,
-             loc_name);
-    dialog_show_error_timeout(msg, back_cb, 0);
+    show_nothing_listed(ret);
     return;
   }
 

@@ -51,13 +51,14 @@ static void keyboard_ready_cb(lv_event_t *e) {
   char before_hex[BIP32_KEY_FINGERPRINT_LEN * 2 + 1];
   char after_hex[BIP32_KEY_FINGERPRINT_LEN * 2 + 1];
   char *mnemonic = NULL;
-  if (!key_get_fingerprint_hex(before_hex) || !key_get_mnemonic(&mnemonic))
-    return;
   bool ok =
+      key_get_fingerprint_hex(before_hex) && key_get_mnemonic(&mnemonic) &&
       key_mnemonic_passphrase_fingerprint_hex(mnemonic, passphrase, after_hex);
   SECURE_FREE_STRING(mnemonic);
-  if (!ok)
+  if (!ok) {
+    dialog_show_error_timeout("Failed to derive the new fingerprint", NULL, 0);
     return;
+  }
 
   lv_color32_t c = lv_color_to_32(highlight_color(), LV_OPA_COVER);
   uint32_t highlight = (c.red << 16) | (c.green << 8) | c.blue;

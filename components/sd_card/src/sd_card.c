@@ -1,6 +1,7 @@
 #include "sd_card.h"
 
 #include <dirent.h>
+#include <errno.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/unistd.h>
@@ -309,7 +310,7 @@ static esp_err_t list_dir(const char *dir_path, bool include_dirs,
 
   DIR *dir = opendir(dir_path);
   if (!dir)
-    return ESP_FAIL;
+    return errno == ENOENT ? ESP_ERR_NOT_FOUND : ESP_FAIL;
 
   char **names = NULL;
   bool *is_dir = NULL;

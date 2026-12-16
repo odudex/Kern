@@ -177,6 +177,7 @@ static bool try_mnemonic(const char *content, size_t len) {
 
 static void on_scan_done(void) {
   size_t len = 0;
+  bool scanned = qr_scanner_has_completed_result();
   char *content = qr_scanner_get_completed_content_with_len(&len);
   // UR type and descriptor candidate (UR crypto-output/account + plain text)
   // must be read while the scanner state is still valid.
@@ -207,7 +208,11 @@ static void on_scan_done(void) {
   }
 
   if (!content && !desc_candidate) {
-    finish_to_login();
+    if (scanned)
+      dialog_show_error_timeout("Could not read the QR code", finish_to_login,
+                                0);
+    else
+      finish_to_login();
     return;
   }
 

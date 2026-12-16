@@ -162,8 +162,10 @@ void kef_decrypt_page_create(lv_obj_t *parent, void (*return_cb)(void),
 
   /* Copy envelope data */
   s.envelope_copy = malloc(envelope_len);
-  if (!s.envelope_copy)
+  if (!s.envelope_copy) {
+    dialog_show_error_timeout("Out of memory", return_cb, 0);
     return;
+  }
   memcpy(s.envelope_copy, envelope, envelope_len);
   s.envelope_copy_len = envelope_len;
 
