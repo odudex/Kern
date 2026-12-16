@@ -63,8 +63,11 @@ extern scan_ctx_t scan_ctx;
 void scan_dismiss_progress(void);
 void scan_defer_with_progress(const char *title, const char *text,
                               lv_timer_cb_t cb);
-// Hands `failure` to the scan_review_psbt() caller, else shows `message` and
-// then calls local_cb (NULL stays on the current screen)
+// Hands `failure` to the scan_review_psbt() caller without showing it, for what
+// the user already knows. False when there is no such caller.
+bool scan_psbt_report_failure(scan_psbt_failure_t failure, const char *message);
+// Shows `message`, over the answer of the scan_review_psbt() caller when there
+// is one, else calling local_cb after it (NULL stays on the current screen)
 void scan_psbt_fail(scan_psbt_failure_t failure, const char *message,
                     void (*local_cb)(void), uint32_t timeout_ms);
 

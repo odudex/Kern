@@ -193,19 +193,25 @@ static void finish_dispatch(char *qr_content, size_t qr_content_len,
   }
 }
 
-void scan_psbt_fail(scan_psbt_failure_t failure, const char *message,
-                    void (*local_cb)(void), uint32_t timeout_ms) {
+bool scan_psbt_report_failure(scan_psbt_failure_t failure,
+                              const char *message) {
   scan_psbt_failed_cb_t cb = scan_ctx.psbt_failed_cb;
-  if (!cb) {
-    dialog_show_error_timeout(message, local_cb, timeout_ms);
-    return;
-  }
+  if (!cb)
+    return false;
   void *user_data = scan_ctx.psbt_user_data;
   scan_ctx.psbt_signed_cb = NULL;
   scan_ctx.psbt_failed_cb = NULL;
   scan_ctx.psbt_user_data = NULL;
   scan_page_hide();
   cb(failure, message, user_data);
+  return true;
+}
+
+void scan_psbt_fail(scan_psbt_failure_t failure, const char *message,
+                    void (*local_cb)(void), uint32_t timeout_ms) {
+  // Reported first: the caller's answer would cover the dialog
+  bool reported = scan_psbt_report_failure(failure, message);
+  dialog_show_error_timeout(message, reported ? NULL : local_cb, timeout_ms);
 }
 
 // Camera teardown plus payload parsing — for large PSBTs this can take over a

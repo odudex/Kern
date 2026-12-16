@@ -128,7 +128,8 @@ static void return_from_signing_response(void) {
   ui_oneshot_start(&signing_return_timer, signing_return_cb, 1);
 }
 
-static void show_response_sized(bip377_response *response,
+// False when there is no QR to see, which the user is then told
+static bool show_response_sized(bip377_response *response,
                                 void (*done_cb)(void), int density_divisor) {
   size_t encoded_len = 0;
   uint8_t *encoded = NULL;
@@ -141,7 +142,7 @@ static void show_response_sized(bip377_response *response,
     free(encoded);
     bip_flow_cleanup();
     dialog_show_error_timeout("Failed to encode response", ctx.return_cb, 0);
-    return;
+    return false;
   }
 
   bool shown = qr_viewer_page_create_with_binary(
@@ -151,18 +152,19 @@ static void show_response_sized(bip377_response *response,
   if (!shown) {
     bip_flow_cleanup();
     dialog_show_error_timeout("Failed to display response", ctx.return_cb, 0);
-    return;
+    return false;
   }
   qr_viewer_page_show();
+  return true;
 }
 
-static void show_response_with_done(bip377_response *response,
+static bool show_response_with_done(bip377_response *response,
                                     void (*done_cb)(void)) {
-  show_response_sized(response, done_cb, 1);
+  return show_response_sized(response, done_cb, 1);
 }
 
-static void show_response(bip377_response *response) {
-  show_response_with_done(response, return_from_response);
+static bool show_response(bip377_response *response) {
+  return show_response_with_done(response, return_from_response);
 }
 
 static void fill_response_header(bip377_response *response) {
@@ -179,10 +181,17 @@ static void fill_error_response(bip377_response *response, uint8_t error,
   response->body.error.message = message ? message : "Error";
 }
 
-static void show_error_response(uint8_t error, const char *message) {
+// Only the coordinator's answer, for what the user was already told or did
+static bool show_silent_error_response(uint8_t error, const char *message) {
   bip377_response response;
   fill_error_response(&response, error, message);
-  show_response(&response);
+  return show_response(&response);
+}
+
+// The answer for the coordinator, under the reason for the user
+static void show_error_response(uint8_t error, const char *message) {
+  if (show_silent_error_response(error, message))
+    dialog_show_error_timeout(message, NULL, 3000);
 }
 
 // Kern keeps its registrations on the device and issues no proof of
@@ -272,7 +281,7 @@ static void free_keys(bip377_extended_key *keys, size_t n) {
 static void get_keys_confirm_cb(bool confirmed, void *user_data) {
   (void)user_data;
   if (!confirmed) {
-    show_error_response(BIP377_RESPONSE_ERROR_USER_DECLINED, "Declined");
+    show_silent_error_response(BIP377_RESPONSE_ERROR_USER_DECLINED, "Declined");
     return;
   }
 
@@ -511,16 +520,9 @@ static void answer_registration(void) {
   show_response(&response);
 }
 
-// A refused registration: the answer for the coordinator, under the reason
-// for the user
-static void show_register_refusal(uint8_t error, const char *message) {
-  show_error_response(error, message);
-  dialog_show_error_timeout(message, NULL, 3000);
-}
-
 static void show_alias_taken_error(void) {
-  show_register_refusal(BIP377_RESPONSE_ERROR_ALREADY_REGISTERED,
-                        "Alias already registered");
+  show_error_response(BIP377_RESPONSE_ERROR_ALREADY_REGISTERED,
+                      "Alias already registered");
 }
 
 static void registered_acknowledged_cb(void *user_data) {
@@ -533,9 +535,9 @@ register_validation_cb(const descriptor_validation_outcome_t *outcome,
                        void *user_data) {
   (void)user_data;
   if (outcome->result != VALIDATION_SUCCESS) {
-    show_error_response(bip_flow_register_error(outcome->result),
-                        register_error_message(outcome->result));
-    descriptor_loader_show_error(outcome);
+    if (show_silent_error_response(bip_flow_register_error(outcome->result),
+                                   register_error_message(outcome->result)))
+      descriptor_loader_show_error(outcome);
     return;
   }
   char msg[REGISTRY_ID_MAX_LEN + 64];
@@ -567,24 +569,24 @@ static void register_descriptor(const registry_entry_t *entry,
     return;
   }
   if (strlen(alias) >= REGISTRY_ID_MAX_LEN) {
-    show_register_refusal(BIP377_RESPONSE_ERROR_DESCRIPTOR_REGISTRATION_FAILED,
-                          "Alias too long");
+    show_error_response(BIP377_RESPONSE_ERROR_DESCRIPTOR_REGISTRATION_FAILED,
+                        "Alias too long");
     return;
   }
   if (!alias_is_printable(alias)) {
-    show_register_refusal(BIP377_RESPONSE_ERROR_DESCRIPTOR_REGISTRATION_FAILED,
-                          "Invalid alias");
+    show_error_response(BIP377_RESPONSE_ERROR_DESCRIPTOR_REGISTRATION_FAILED,
+                        "Invalid alias");
     return;
   }
   // A registration of this key that the session did not load holds the name
   if (!entry && registry_name_registered(alias)) {
-    show_register_refusal(BIP377_RESPONSE_ERROR_ALREADY_REGISTERED,
-                          "A stored descriptor already uses this alias");
+    show_error_response(BIP377_RESPONSE_ERROR_ALREADY_REGISTERED,
+                        "A stored descriptor already uses this alias");
     return;
   }
   if (!entry && registry_count() >= REGISTRY_MAX_ENTRIES) {
-    show_register_refusal(BIP377_RESPONSE_ERROR_DESCRIPTOR_REGISTRATION_FAILED,
-                          "Too many descriptors loaded");
+    show_error_response(BIP377_RESPONSE_ERROR_DESCRIPTOR_REGISTRATION_FAILED,
+                        "Too many descriptors loaded");
     return;
   }
   descriptor_loader_process_string_with_id(descriptor, alias, STORAGE_FLASH,
@@ -603,9 +605,9 @@ static void handle_register(void) {
   char *descriptor = request_descriptor_alloc(req->descriptor);
   if (!descriptor) {
     uint8_t error = request_descriptor_error(req->descriptor);
-    show_register_refusal(error, error == BIP377_RESPONSE_ERROR_INTERNAL
-                                     ? "Out of memory"
-                                     : "Invalid wallet policy");
+    show_error_response(error, error == BIP377_RESPONSE_ERROR_INTERNAL
+                                   ? "Out of memory"
+                                   : "Invalid wallet policy");
     return;
   }
   register_descriptor(entry, descriptor);
@@ -726,7 +728,7 @@ static void verify_address_approve_enable_cb(lv_timer_t *timer) {
 static void verify_address_cancel_cb(lv_event_t *e) {
   (void)e;
   destroy_verify_address_detail();
-  show_error_response(BIP377_RESPONSE_ERROR_USER_DECLINED, "Declined");
+  show_silent_error_response(BIP377_RESPONSE_ERROR_USER_DECLINED, "Declined");
 }
 
 static void verify_address_done_cb(lv_event_t *e) {
@@ -1207,7 +1209,7 @@ static void handle_sign(void) {
 static void unregister_confirm_cb(bool confirmed, void *user_data) {
   (void)user_data;
   if (!confirmed) {
-    show_error_response(BIP377_RESPONSE_ERROR_USER_DECLINED, "Declined");
+    show_silent_error_response(BIP377_RESPONSE_ERROR_USER_DECLINED, "Declined");
     return;
   }
   const char *alias = ctx.request->body.unregister_descriptor.descriptor_alias;
@@ -1242,10 +1244,7 @@ static void dispatch_request(void) {
         unsupported == BIP377_RESPONSE_ERROR_UNSUPPORTED_OPERATION
             ? "MuSig2 is not supported"
             : "Silent payment descriptors are not supported";
-    if (ctx.request->message_type == BIP377_MESSAGE_REGISTER_DESCRIPTOR)
-      show_register_refusal(unsupported, message);
-    else
-      show_error_response(unsupported, message);
+    show_error_response(unsupported, message);
     return;
   }
   switch (ctx.request->message_type) {
