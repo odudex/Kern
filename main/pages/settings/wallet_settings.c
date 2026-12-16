@@ -113,8 +113,12 @@ static bool apply_passphrase(const char *passphrase) {
 
 static bool apply_network(void) {
   wallet_cleanup();
-  return key_set_network(s.selected_network != WALLET_NETWORK_MAINNET) &&
-         reinit_wallet();
+  if (!key_set_network(s.selected_network != WALLET_NETWORK_MAINNET)) {
+    dialog_show_error_timeout("Failed to change the network", s.return_callback,
+                              0);
+    return false;
+  }
+  return reinit_wallet();
 }
 
 static void network_dropdown_cb(lv_event_t *e) {
@@ -127,25 +131,31 @@ static void network_dropdown_cb(lv_event_t *e) {
   }
 }
 
-static void permissive_signing_cb(lv_event_t *e) {
+/* These settings are read back from NVS when they apply, so a switch left on
+ * a value that was not saved would show one the device does not follow. */
+static void save_toggle(lv_event_t *e, esp_err_t (*save)(bool on)) {
   lv_obj_t *target = lv_event_get_target(e);
-  settings_set_permissive_signing(lv_obj_has_state(target, LV_STATE_CHECKED));
+  bool on = lv_obj_has_state(target, LV_STATE_CHECKED);
+  if (save(on) == ESP_OK)
+    return;
+  lv_obj_set_state(target, LV_STATE_CHECKED, !on);
+  dialog_show_error_timeout("Could not save the setting", NULL, 0);
+}
+
+static void permissive_signing_cb(lv_event_t *e) {
+  save_toggle(e, settings_set_permissive_signing);
 }
 
 static void expected_owned_signing_cb(lv_event_t *e) {
-  lv_obj_t *target = lv_event_get_target(e);
-  settings_set_expected_owned_signing(
-      lv_obj_has_state(target, LV_STATE_CHECKED));
+  save_toggle(e, settings_set_expected_owned_signing);
 }
 
 static void partial_signing_cb(lv_event_t *e) {
-  lv_obj_t *target = lv_event_get_target(e);
-  settings_set_partial_signing(lv_obj_has_state(target, LV_STATE_CHECKED));
+  save_toggle(e, settings_set_partial_signing);
 }
 
 static void response_compression_cb(lv_event_t *e) {
-  lv_obj_t *target = lv_event_get_target(e);
-  settings_set_response_compression(lv_obj_has_state(target, LV_STATE_CHECKED));
+  save_toggle(e, settings_set_response_compression);
 }
 
 static void refresh_fingerprint_display(void) {
