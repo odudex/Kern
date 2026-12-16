@@ -1,21 +1,13 @@
 #pragma once
 
-#include "bsp/config.h"
+#include "bsp/board.h"
 #include "bsp/display_types.h"
 #include "bsp/touch.h"
-#include "driver/gpio.h"
-#include "driver/i2c_master.h"
-#include "esp_err.h"
 #include "esp_lcd_mipi_dsi.h"
 #include "esp_lcd_panel_ops.h"
 #include "esp_ldo_regulator.h"
 #include <stdbool.h>
 #include <stdint.h>
-
-#if (BSP_CONFIG_NO_GRAPHIC_LIB == 0)
-#include "esp_lv_adapter.h"
-#include "lvgl.h"
-#endif
 
 /* Hold an ESP32-C6 co-processor in reset (GPIO_NUM_NC logs a no-op). */
 esp_err_t bsp_common_wifi_coproc_disable(gpio_num_t en_gpio);

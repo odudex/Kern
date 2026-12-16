@@ -4,6 +4,9 @@
 #include "esp_lcd_mipi_dsi.h"
 #include "esp_lcd_types.h"
 
+#define BSP_LCD_BITS_PER_PIXEL (16)
+#define BSP_LCD_COLOR_SPACE (LCD_RGB_ELEMENT_ORDER_RGB)
+
 typedef struct {
   int dummy;
 } bsp_display_config_t;

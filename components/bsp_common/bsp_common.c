@@ -189,13 +189,8 @@ esp_err_t bsp_common_dsi_display_init(const bsp_dsi_display_cfg_t *cfg,
   ESP_GOTO_ON_ERROR(esp_lcd_new_panel_io_dbi(mipi_dsi_bus, &dbi_config, &io),
                     err, TAG, "New panel IO failed");
 
-#if CONFIG_BSP_LCD_COLOR_FORMAT_RGB888
-  const uint8_t bpp = 24;
-  const lcd_color_format_t color_fmt = LCD_COLOR_FMT_RGB888;
-#else
-  const uint8_t bpp = 16;
+  const uint8_t bpp = BSP_LCD_BITS_PER_PIXEL;
   const lcd_color_format_t color_fmt = LCD_COLOR_FMT_RGB565;
-#endif
 
   ESP_GOTO_ON_ERROR(
       cfg->create_panel(mipi_dsi_bus, io, bpp, color_fmt, &disp_panel), err,
