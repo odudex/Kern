@@ -70,10 +70,7 @@ static void render_zoom(ui_qr_grid_view_t *v);
 /* ---------- Grid & Shade Overlays ---------- */
 
 static void destroy_grid_overlay(ui_qr_grid_view_t *v) {
-  if (v->grid_overlay) {
-    lv_obj_del(v->grid_overlay);
-    v->grid_overlay = NULL;
-  }
+  ui_delete_obj(&v->grid_overlay);
   free(v->col_labels);
   v->col_labels = NULL;
   free(v->row_labels);
@@ -102,10 +99,7 @@ static void update_grid_label_highlight(ui_qr_grid_view_t *v, int highlight_row,
 }
 
 static void destroy_shade_overlay(ui_qr_grid_view_t *v) {
-  if (v->shade_overlay) {
-    lv_obj_del(v->shade_overlay);
-    v->shade_overlay = NULL;
-  }
+  ui_delete_obj(&v->shade_overlay);
 }
 
 static void reset_shade_mode(ui_qr_grid_view_t *v) {
@@ -293,14 +287,8 @@ static void destroy_zoom_overlays(ui_qr_grid_view_t *v) {
     v->zoom_grid_clip = NULL;
     v->zoom_grid_lines = NULL;
   }
-  if (v->zoom_col_strip) {
-    lv_obj_del(v->zoom_col_strip);
-    v->zoom_col_strip = NULL;
-  }
-  if (v->zoom_row_strip) {
-    lv_obj_del(v->zoom_row_strip);
-    v->zoom_row_strip = NULL;
-  }
+  ui_delete_obj(&v->zoom_col_strip);
+  ui_delete_obj(&v->zoom_row_strip);
 }
 
 /* A strip holds one label per region: the current one and the neighbours,
@@ -773,8 +761,7 @@ void ui_qr_grid_view_destroy(ui_qr_grid_view_t *view) {
   destroy_grid_overlay(view);
   destroy_zoom_overlays(view);
   SECURE_FREE_BUFFER(view->qr_buf, QR_CODE_BUF_LEN);
-  if (view->qr_container)
-    lv_obj_del(view->qr_container);
+  ui_delete_obj(&view->qr_container);
 
   secure_memzero(view, sizeof(*view));
   free(view);

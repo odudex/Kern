@@ -126,10 +126,7 @@ static lv_obj_t *create_address_label(lv_obj_t *parent, const char *text,
 static void detail_back_cb(lv_event_t *e) {
   (void)e;
   ui_hide(s.detail_container);
-  if (s.detail_back_button) {
-    lv_obj_del(s.detail_back_button);
-    s.detail_back_button = NULL;
-  }
+  ui_delete_obj(&s.detail_back_button);
   ui_show(s.screen);
   ui_show(s.back_button);
   ui_show(s.settings_button);
@@ -148,10 +145,7 @@ static void show_address_detail(int index) {
   ui_hide(s.settings_button);
 
   // Recreate detail container each time
-  if (s.detail_container) {
-    lv_obj_del(s.detail_container);
-    s.detail_container = NULL;
-  }
+  ui_delete_obj(&s.detail_container);
 
   lv_obj_t *parent = lv_screen_active();
 
@@ -511,16 +505,11 @@ void addresses_page_destroy(void) {
   // (under s.screen) is deleted below.
   wallet_source_picker_destroy(s.picker);
 
-  if (s.detail_back_button)
-    lv_obj_del(s.detail_back_button);
-  if (s.detail_container)
-    lv_obj_del(s.detail_container);
-  if (s.back_button)
-    lv_obj_del(s.back_button);
-  if (s.settings_button)
-    lv_obj_del(s.settings_button);
-  if (s.screen)
-    lv_obj_del(s.screen);
+  ui_delete_obj(&s.detail_back_button);
+  ui_delete_obj(&s.detail_container);
+  ui_delete_obj(&s.back_button);
+  ui_delete_obj(&s.settings_button);
+  ui_delete_obj(&s.screen);
 
   branch_cache_clear();
   address_checker_destroy();

@@ -177,10 +177,7 @@ static void poll_cb(lv_timer_t *timer) {
   running = false;
   lv_timer_del(poll_timer);
   poll_timer = NULL;
-  if (progress) {
-    lv_obj_del(progress);
-    progress = NULL;
-  }
+  ui_delete_obj(&progress);
 
   if (!enabling) {
     render();
@@ -212,10 +209,7 @@ static void start_task(bool enable) {
   done = false;
   if (!worker_task_start_io(enable ? "sb_enable" : "sb_status", TASK_STACK_SIZE,
                             enable ? enable_work : read_work, &done)) {
-    if (progress) {
-      lv_obj_del(progress);
-      progress = NULL;
-    }
+    ui_delete_obj(&progress);
     enabling = false;
     dialog_show_error_timeout("Could not start the task", NULL, 0);
     return;
@@ -291,18 +285,12 @@ void secure_boot_page_destroy(void) {
     lv_timer_del(poll_timer);
     poll_timer = NULL;
   }
-  if (progress) {
-    lv_obj_del(progress);
-    progress = NULL;
-  }
+  ui_delete_obj(&progress);
   if (pin_open) {
     pin_page_destroy();
     pin_open = false;
   }
-  if (screen) {
-    lv_obj_del(screen);
-    screen = NULL;
-  }
+  ui_delete_obj(&screen);
   body = NULL;
   return_callback = NULL;
 }

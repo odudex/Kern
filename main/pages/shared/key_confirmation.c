@@ -132,10 +132,7 @@ void key_confirmation_page_destroy(void) {
   session_cleanup_unregister(key_confirmation_page_destroy);
   ui_oneshot_cancel(&loading_timer);
   SECURE_FREE_STRING(mnemonic_content);
-  if (key_confirmation_screen) {
-    lv_obj_del(key_confirmation_screen);
-    key_confirmation_screen = NULL;
-  }
+  ui_delete_obj(&key_confirmation_screen);
   return_callback = NULL;
   success_callback = NULL;
 }

@@ -151,10 +151,7 @@ static void destroy_manual_method_menu(void) {
     ui_menu_destroy(manual_method_menu);
     manual_method_menu = NULL;
   }
-  if (manual_method_screen) {
-    lv_obj_del(manual_method_screen);
-    manual_method_screen = NULL;
-  }
+  ui_delete_obj(&manual_method_screen);
 }
 
 static void success_from_manual_input_cb(void) {
@@ -360,10 +357,7 @@ void load_menu_page_destroy(void) {
     ui_menu_destroy(load_menu);
     load_menu = NULL;
   }
-  if (load_menu_screen) {
-    lv_obj_del(load_menu_screen);
-    load_menu_screen = NULL;
-  }
+  ui_delete_obj(&load_menu_screen);
   return_callback = NULL;
   select_callback = NULL;
   required_word_count = 0;

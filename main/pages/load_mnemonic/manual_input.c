@@ -74,10 +74,7 @@ static void filter_words_by_prefix(void) {
 }
 
 static void cleanup_ui(void) {
-  if (s.back_btn) {
-    lv_obj_del(s.back_btn);
-    s.back_btn = NULL;
-  }
+  ui_delete_obj(&s.back_btn);
   if (s.current_menu) {
     ui_menu_destroy(s.current_menu);
     s.current_menu = NULL;
@@ -446,8 +443,7 @@ void manual_input_page_destroy(void) {
   session_cleanup_unregister(manual_input_page_destroy);
   cleanup_ui();
 
-  if (s.screen)
-    lv_obj_del(s.screen);
+  ui_delete_obj(&s.screen);
 
   secure_memzero(&s, sizeof(s));
   bip39_filter_clear_last_word_cache();

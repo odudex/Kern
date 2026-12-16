@@ -43,22 +43,10 @@ static void proceed_cb(lv_event_t *e);
 static void hash_back_cb(lv_event_t *e);
 
 static void cleanup_ui(void) {
-  if (hash_container) {
-    lv_obj_del(hash_container);
-    hash_container = NULL;
-  }
-  if (proceed_btn) {
-    lv_obj_del(proceed_btn);
-    proceed_btn = NULL;
-  }
-  if (back_btn) {
-    lv_obj_del(back_btn);
-    back_btn = NULL;
-  }
-  if (title_label) {
-    lv_obj_del(title_label);
-    title_label = NULL;
-  }
+  ui_delete_obj(&hash_container);
+  ui_delete_obj(&proceed_btn);
+  ui_delete_obj(&back_btn);
+  ui_delete_obj(&title_label);
 }
 
 static void create_word_count_menu(void) {
@@ -200,10 +188,7 @@ void entropy_from_camera_page_destroy(void) {
   session_cleanup_unregister(entropy_from_camera_page_destroy);
   cleanup_ui();
 
-  if (entropy_screen) {
-    lv_obj_del(entropy_screen);
-    entropy_screen = NULL;
-  }
+  ui_delete_obj(&entropy_screen);
 
   secure_memzero(entropy_hash, sizeof(entropy_hash));
   hash_captured = false;

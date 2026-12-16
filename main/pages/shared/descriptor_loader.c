@@ -152,8 +152,7 @@ static void id_prompt_cleanup(void) {
   if (!g_id_prompt_ctx)
     return;
   ui_text_input_destroy(&g_id_prompt_ctx->input);
-  if (g_id_prompt_ctx->screen)
-    lv_obj_delete(g_id_prompt_ctx->screen);
+  ui_delete_obj(&g_id_prompt_ctx->screen);
   free(g_id_prompt_ctx);
   g_id_prompt_ctx = NULL;
 }
@@ -330,8 +329,7 @@ static void info_confirm_respond(lv_event_t *e, bool confirmed) {
   if (!ctx)
     return;
   void (*proceed)(bool, void *) = ctx->proceed;
-  if (ctx->root)
-    lv_obj_del(ctx->root);
+  ui_delete_obj(&ctx->root);
   if (proceed)
     proceed(confirmed, NULL);
 }

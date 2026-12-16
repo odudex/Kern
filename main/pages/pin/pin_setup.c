@@ -261,8 +261,7 @@ static void efuse_confirm_result(bool confirmed, void *user_data) {
     lv_obj_t *progress = dialog_show_progress(
         "Provisioning", "Burning eFuse key...", DIALOG_STYLE_OVERLAY);
     esp_err_t err = pin_efuse_provision();
-    if (progress)
-      lv_obj_delete(progress);
+    ui_delete_obj(&progress);
 
     if (err != ESP_OK) {
       // The next step would cover the message, so it waits for it
@@ -301,8 +300,7 @@ static void nvs_enc_confirm_result(bool confirmed, void *user_data) {
   lv_obj_t *progress = dialog_show_progress(
       "Provisioning", "Encrypting storage...", DIALOG_STYLE_OVERLAY);
   esp_err_t err = nvs_secure_provision();
-  if (progress)
-    lv_obj_delete(progress);
+  ui_delete_obj(&progress);
 
   if (err != ESP_OK) {
     // No plaintext fallback: a stored PIN implies encrypted NVS

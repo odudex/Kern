@@ -181,10 +181,7 @@ void word_numbers_input_page_hide(void) { ui_hide(word_numbers_screen); }
 void word_numbers_input_page_destroy(void) {
   session_cleanup_unregister(word_numbers_input_page_destroy);
   ui_numeric_keypad_close(&keypad);
-  if (word_numbers_screen) {
-    lv_obj_del(word_numbers_screen);
-    word_numbers_screen = NULL;
-  }
+  ui_delete_obj(&word_numbers_screen);
   bip39_wordlist = NULL;
   return_callback = NULL;
   success_callback = NULL;

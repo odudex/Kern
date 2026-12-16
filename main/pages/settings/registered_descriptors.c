@@ -57,10 +57,7 @@ static void our_key_letters(const registry_entry_t *entry, char *out) {
 
 static void detail_back_cb(lv_event_t *e) {
   (void)e;
-  if (detail_screen) {
-    lv_obj_del(detail_screen);
-    detail_screen = NULL;
-  }
+  ui_delete_obj(&detail_screen);
   ui_menu_show(action_menu);
 }
 
@@ -78,10 +75,7 @@ static void view_descriptor_cb(void) {
   }
 
   ui_menu_hide(action_menu);
-  if (detail_screen) {
-    lv_obj_del(detail_screen);
-    detail_screen = NULL;
-  }
+  ui_delete_obj(&detail_screen);
 
   detail_screen = theme_create_page_container(rd_screen);
   if (!detail_screen) {
@@ -131,10 +125,7 @@ static void view_descriptor_cb(void) {
 }
 
 static void action_menu_back_cb(void) {
-  if (detail_screen) {
-    lv_obj_del(detail_screen);
-    detail_screen = NULL;
-  }
+  ui_delete_obj(&detail_screen);
   if (action_menu) {
     ui_menu_destroy(action_menu);
     action_menu = NULL;
@@ -175,10 +166,7 @@ static void remove_confirmed_cb(bool confirmed, void *user_data) {
     ui_menu_destroy(action_menu);
     action_menu = NULL;
   }
-  if (detail_screen) {
-    lv_obj_del(detail_screen);
-    detail_screen = NULL;
-  }
+  ui_delete_obj(&detail_screen);
   build_rd_menu();
 }
 
@@ -262,10 +250,7 @@ static void rd_back_cb(void) {
 }
 
 static void build_rd_menu(void) {
-  if (detail_screen) {
-    lv_obj_del(detail_screen);
-    detail_screen = NULL;
-  }
+  ui_delete_obj(&detail_screen);
   if (action_menu) {
     ui_menu_destroy(action_menu);
     action_menu = NULL;
@@ -318,10 +303,7 @@ void registered_descriptors_page_show(void) {
 
 void registered_descriptors_page_destroy(void) {
   session_cleanup_unregister(registered_descriptors_page_destroy);
-  if (detail_screen) {
-    lv_obj_del(detail_screen);
-    detail_screen = NULL;
-  }
+  ui_delete_obj(&detail_screen);
   if (action_menu) {
     ui_menu_destroy(action_menu);
     action_menu = NULL;
@@ -330,10 +312,7 @@ void registered_descriptors_page_destroy(void) {
     ui_menu_destroy(rd_menu);
     rd_menu = NULL;
   }
-  if (rd_screen) {
-    lv_obj_del(rd_screen);
-    rd_screen = NULL;
-  }
+  ui_delete_obj(&rd_screen);
   pending_remove_index = -1;
   pending_deregister_index = -1;
   selected_descriptor_index = -1;

@@ -179,10 +179,7 @@ void self_test_page_destroy(void) {
     lv_timer_del(poll_timer);
     poll_timer = NULL;
   }
-  if (screen) {
-    lv_obj_del(screen);
-    screen = NULL;
-  }
+  ui_delete_obj(&screen);
   body = NULL;
   status_label = NULL;
   return_callback = NULL;

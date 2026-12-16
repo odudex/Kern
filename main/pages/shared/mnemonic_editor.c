@@ -229,10 +229,7 @@ static void cleanup_editing_ui(void) {
     ui_keyboard_destroy(s.keyboard);
     s.keyboard = NULL;
   }
-  if (s.keyboard_back_btn) {
-    lv_obj_del(s.keyboard_back_btn);
-    s.keyboard_back_btn = NULL;
-  }
+  ui_delete_obj(&s.keyboard_back_btn);
 }
 
 static void update_word_label(int index) {
@@ -727,8 +724,7 @@ void mnemonic_editor_page_destroy(void) {
   session_cleanup_unregister(mnemonic_editor_page_destroy);
   cleanup_editing_ui();
 
-  if (s.screen)
-    lv_obj_del(s.screen);
+  ui_delete_obj(&s.screen);
 
   secure_memzero(&s, sizeof(s));
   bip39_filter_clear_last_word_cache();

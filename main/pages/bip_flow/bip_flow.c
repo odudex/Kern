@@ -77,10 +77,7 @@ static ui_oneshot_t signing_return_timer;
 
 static void destroy_verify_address_detail(void) {
   ui_oneshot_cancel(&approve_enable_timer);
-  if (verify_address_detail) {
-    lv_obj_del(verify_address_detail);
-    verify_address_detail = NULL;
-  }
+  ui_delete_obj(&verify_address_detail);
   verify_address_approve_btn = NULL;
 }
 

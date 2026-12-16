@@ -52,4 +52,7 @@ lv_obj_t *theme_create_qr_container(lv_obj_t *parent, int32_t size,
 void ui_show(lv_obj_t *obj);
 void ui_hide(lv_obj_t *obj);
 
+// Deletes *obj if non-NULL and clears the pointer.
+void ui_delete_obj(lv_obj_t **obj);
+
 #endif // THEME_WIDGETS_H

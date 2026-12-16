@@ -537,9 +537,7 @@ void ui_menu_hide(ui_menu_t *menu) {
 void ui_menu_destroy(ui_menu_t *menu) {
   if (!menu)
     return;
-  if (menu->back_btn)
-    lv_obj_del(menu->back_btn);
-  if (menu->container)
-    lv_obj_del(menu->container);
+  ui_delete_obj(&menu->back_btn);
+  ui_delete_obj(&menu->container);
   free(menu);
 }

@@ -197,9 +197,7 @@ void wallet_source_picker_destroy(wallet_source_picker_t *picker) {
   // Explicitly delete the widgets so callers can recreate the picker into the
   // same parent row (e.g. the public-key page's multisig toggle). Otherwise
   // the new dropdown / account button would stack on top of the old ones.
-  if (picker->dropdown)
-    lv_obj_del(picker->dropdown);
-  if (picker->account_btn)
-    lv_obj_del(picker->account_btn);
+  ui_delete_obj(&picker->dropdown);
+  ui_delete_obj(&picker->account_btn);
   free(picker);
 }

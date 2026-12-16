@@ -161,9 +161,6 @@ void new_mnemonic_menu_page_destroy(void) {
     ui_menu_destroy(new_mnemonic_menu);
     new_mnemonic_menu = NULL;
   }
-  if (new_mnemonic_menu_screen) {
-    lv_obj_del(new_mnemonic_menu_screen);
-    new_mnemonic_menu_screen = NULL;
-  }
+  ui_delete_obj(&new_mnemonic_menu_screen);
   return_callback = NULL;
 }

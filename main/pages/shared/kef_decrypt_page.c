@@ -46,10 +46,7 @@ static struct {
 
 static void show_input(void) {
   ui_text_input_show(&s.text_input);
-  if (s.progress_dialog) {
-    lv_obj_del(s.progress_dialog);
-    s.progress_dialog = NULL;
-  }
+  ui_delete_obj(&s.progress_dialog);
 }
 
 static void show_loading(void) {
@@ -221,10 +218,8 @@ void kef_decrypt_page_destroy(void) {
   if (s.poll_timer)
     lv_timer_del(s.poll_timer);
   ui_text_input_destroy(&s.text_input);
-  if (s.kef_screen)
-    lv_obj_del(s.kef_screen);
-  if (s.progress_dialog)
-    lv_obj_del(s.progress_dialog);
+  ui_delete_obj(&s.kef_screen);
+  ui_delete_obj(&s.progress_dialog);
 
   SECURE_FREE_BUFFER(s.envelope_copy, s.envelope_copy_len);
   SECURE_FREE_BUFFER(s.key_copy, s.key_copy_len);

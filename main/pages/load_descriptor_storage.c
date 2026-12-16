@@ -6,6 +6,7 @@
 #include "../core/registry.h"
 #include "../core/storage.h"
 #include "../ui/dialog.h"
+#include "../ui/theme_widgets.h"
 #include "../utils/secure_mem.h"
 #include "../utils/session_cleanup.h"
 #include "../utils/text_file.h"
@@ -135,10 +136,7 @@ static void deferred_bip138_cb(lv_timer_t *timer) {
   free(pending_bip138);
   pending_bip138 = NULL;
   pending_bip138_len = 0;
-  if (bip138_progress) {
-    lv_obj_del(bip138_progress);
-    bip138_progress = NULL;
-  }
+  ui_delete_obj(&bip138_progress);
   if (!opened) {
     dialog_show_error_timeout("Backup is not addressed to the loaded key", NULL,
                               0);
@@ -348,10 +346,7 @@ void load_descriptor_storage_page_destroy(void) {
   free(pending_bip138);
   pending_bip138 = NULL;
   pending_bip138_len = 0;
-  if (bip138_progress) {
-    lv_obj_del(bip138_progress);
-    bip138_progress = NULL;
-  }
+  ui_delete_obj(&bip138_progress);
   kef_decrypt_page_destroy();
   if (active_browser == BROWSER_SD)
     sd_file_browser_destroy();

@@ -1,6 +1,7 @@
 #include "sankey.h"
 #include "src/misc/cache/instance/lv_image_cache.h"
 #include "theme.h"
+#include "theme_widgets.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -285,8 +286,7 @@ sankey_diagram_t *sankey_diagram_create(lv_obj_t *parent, int32_t width,
 void sankey_diagram_destroy(sankey_diagram_t *diagram) {
   if (!diagram)
     return;
-  if (diagram->canvas)
-    lv_obj_del(diagram->canvas);
+  ui_delete_obj(&diagram->canvas);
   if (diagram->draw_buf)
     lv_draw_buf_destroy(diagram->draw_buf);
   free(diagram);

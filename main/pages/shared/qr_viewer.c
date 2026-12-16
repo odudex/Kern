@@ -177,8 +177,7 @@ static void update_status(export_view_t *v, uint32_t old_index) {
 static void free_view(export_view_t *v) {
   if (!v)
     return;
-  if (v->layer)
-    lv_obj_delete(v->layer);
+  ui_delete_obj(&v->layer);
   qr_export_free(v->source);
   free(v);
 }
@@ -632,7 +631,6 @@ void qr_viewer_page_destroy(void) {
   free_view(s.view);
   SECURE_FREE_STRING(s.qr_content_copy);
   SECURE_FREE_BUFFER(s.bbqr_data, s.bbqr_data_len);
-  if (s.screen)
-    lv_obj_del(s.screen);
+  ui_delete_obj(&s.screen);
   secure_memzero(&s, sizeof(s));
 }

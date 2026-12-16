@@ -206,10 +206,7 @@ static void deferred_list_cb(lv_timer_t *timer) {
   int raw_count = 0;
   esp_err_t ret = cfg.list_files(cfg.location, &raw_filenames, &raw_count);
 
-  if (loading_label) {
-    lv_obj_del(loading_label);
-    loading_label = NULL;
-  }
+  ui_delete_obj(&loading_label);
 
   if (ret != ESP_OK || raw_count == 0) {
     storage_free_file_list(raw_filenames, raw_count);
@@ -265,10 +262,7 @@ void storage_browser_destroy(void) {
     ui_menu_destroy(browser_menu);
     browser_menu = NULL;
   }
-  if (browser_screen) {
-    lv_obj_del(browser_screen);
-    browser_screen = NULL;
-  }
+  ui_delete_obj(&browser_screen);
   loading_label = NULL;
 
   cleanup_file_data();

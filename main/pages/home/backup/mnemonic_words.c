@@ -143,9 +143,6 @@ void mnemonic_words_page_hide(void) { ui_hide(mnemonic_screen); }
 
 void mnemonic_words_page_destroy(void) {
   session_cleanup_unregister(mnemonic_words_page_destroy);
-  if (mnemonic_screen) {
-    lv_obj_del(mnemonic_screen);
-    mnemonic_screen = NULL;
-  }
+  ui_delete_obj(&mnemonic_screen);
   return_callback = NULL;
 }

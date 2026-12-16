@@ -59,12 +59,7 @@ void scan_defer_with_progress(const char *title, const char *text,
 static void scan_kef_return_cb(void);
 static void scan_kef_success_cb(const uint8_t *data, size_t len);
 
-void scan_dismiss_progress(void) {
-  if (scan_ctx.progress_dialog) {
-    lv_obj_del(scan_ctx.progress_dialog);
-    scan_ctx.progress_dialog = NULL;
-  }
-}
+void scan_dismiss_progress(void) { ui_delete_obj(&scan_ctx.progress_dialog); }
 
 // Classify an already-assembled blob and route it to the matching review
 // screen. Shared by the QR scanner and the SD-card loader, so it must not touch
@@ -501,10 +496,7 @@ void scan_page_destroy(void) {
 
   scan_ctx.info_container = NULL;
 
-  if (scan_ctx.screen) {
-    lv_obj_del(scan_ctx.screen);
-    scan_ctx.screen = NULL;
-  }
+  ui_delete_obj(&scan_ctx.screen);
 
   scan_ctx.return_cb = NULL;
   scan_ctx.complete_cb = NULL;

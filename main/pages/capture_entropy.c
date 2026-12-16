@@ -371,10 +371,7 @@ void capture_entropy_page_destroy(void) {
 
   bool locked = bsp_display_lock(1000);
   s.camera_img = NULL;
-  if (s.capture_screen) {
-    lv_obj_del(s.capture_screen);
-    s.capture_screen = NULL;
-  }
+  ui_delete_obj(&s.capture_screen);
   if (locked)
     bsp_display_unlock();
 

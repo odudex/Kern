@@ -54,26 +54,11 @@ static const char *dice_map[] = {
     "1", "2", "3", "\n", "4", "5", "6", "\n", LV_SYMBOL_BACKSPACE, "Done", ""};
 
 static void cleanup_ui(void) {
-  if (back_btn) {
-    lv_obj_del(back_btn);
-    back_btn = NULL;
-  }
-  if (dice_btnmatrix) {
-    lv_obj_del(dice_btnmatrix);
-    dice_btnmatrix = NULL;
-  }
-  if (title_label) {
-    lv_obj_del(title_label);
-    title_label = NULL;
-  }
-  if (truncate_label) {
-    lv_obj_del(truncate_label);
-    truncate_label = NULL;
-  }
-  if (rolls_label) {
-    lv_obj_del(rolls_label);
-    rolls_label = NULL;
-  }
+  ui_delete_obj(&back_btn);
+  ui_delete_obj(&dice_btnmatrix);
+  ui_delete_obj(&title_label);
+  ui_delete_obj(&truncate_label);
+  ui_delete_obj(&rolls_label);
 }
 
 static void create_word_count_menu(void) {
@@ -344,10 +329,7 @@ void dice_rolls_page_destroy(void) {
   session_cleanup_unregister(dice_rolls_page_destroy);
   cleanup_ui();
 
-  if (dice_rolls_screen) {
-    lv_obj_del(dice_rolls_screen);
-    dice_rolls_screen = NULL;
-  }
+  ui_delete_obj(&dice_rolls_screen);
 
   secure_memzero(rolls_string, sizeof(rolls_string));
   rolls_count = 0;

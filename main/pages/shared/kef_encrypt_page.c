@@ -175,14 +175,8 @@ static void destroy_overlay(void) {
   s.encrypt_done = false;
   ui_text_input_destroy(&s.text_input);
 
-  if (s.progress_dialog) {
-    lv_obj_del(s.progress_dialog);
-    s.progress_dialog = NULL;
-  }
-  if (s.overlay_screen) {
-    lv_obj_del(s.overlay_screen);
-    s.overlay_screen = NULL;
-  }
+  ui_delete_obj(&s.progress_dialog);
+  ui_delete_obj(&s.overlay_screen);
 
   SECURE_FREE_BUFFER(s.encrypt_key_copy, s.encrypt_key_copy_len);
   s.encrypt_key_copy_len = 0;
@@ -272,10 +266,7 @@ static void encrypt_poll_timer_cb(lv_timer_t *timer) {
   }
 
   /* Encryption error — reset to first key entry for retry */
-  if (s.progress_dialog) {
-    lv_obj_del(s.progress_dialog);
-    s.progress_dialog = NULL;
-  }
+  ui_delete_obj(&s.progress_dialog);
   if (s.overlay_title)
     lv_label_set_text(s.overlay_title, "Encryption Key");
   ui_text_input_show(&s.text_input);
@@ -343,10 +334,7 @@ static void password_ready_cb(lv_event_t *e) {
                          &s.encrypt_done)) {
     SECURE_FREE_BUFFER(s.encrypt_key_copy, s.encrypt_key_copy_len);
     s.encrypt_key_copy_len = 0;
-    if (s.progress_dialog) {
-      lv_obj_del(s.progress_dialog);
-      s.progress_dialog = NULL;
-    }
+    ui_delete_obj(&s.progress_dialog);
     ui_text_input_show(&s.text_input);
     dialog_show_error_timeout("Task creation failed", NULL, 0);
     return;

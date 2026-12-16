@@ -227,10 +227,7 @@ static void deferred_init_cb(lv_timer_t *timer) {
   (void)timer;
   init_timer = NULL;
 
-  if (loading_label) {
-    lv_obj_del(loading_label);
-    loading_label = NULL;
-  }
+  ui_delete_obj(&loading_label);
 
   /* Remount fresh each time the page opens: the card may have been swapped
    * since a previous visit and there is no card-detect line to notice. */
@@ -280,10 +277,7 @@ void sd_file_browser_destroy(void) {
     ui_menu_destroy(browser_menu);
     browser_menu = NULL;
   }
-  if (browser_screen) {
-    lv_obj_del(browser_screen);
-    browser_screen = NULL;
-  }
+  ui_delete_obj(&browser_screen);
   loading_label = NULL;
 
   cleanup_listing();

@@ -76,10 +76,7 @@ static void show_brightness_page(void) {
 }
 
 static void destroy_brightness_page(void) {
-  if (brightness_screen) {
-    lv_obj_del(brightness_screen);
-    brightness_screen = NULL;
-  }
+  ui_delete_obj(&brightness_screen);
   brightness_slider = NULL;
   brightness_label = NULL;
 }
@@ -117,10 +114,7 @@ static void show_screensaver_page(void) {
 }
 
 static void destroy_screensaver_page(void) {
-  if (screensaver_screen) {
-    lv_obj_delete(screensaver_screen);
-    screensaver_screen = NULL;
-  }
+  ui_delete_obj(&screensaver_screen);
 }
 
 // ── Security submenu ──
@@ -208,9 +202,6 @@ void login_settings_page_destroy(void) {
     ui_menu_destroy(settings_menu);
     settings_menu = NULL;
   }
-  if (settings_screen) {
-    lv_obj_del(settings_screen);
-    settings_screen = NULL;
-  }
+  ui_delete_obj(&settings_screen);
   return_callback = NULL;
 }

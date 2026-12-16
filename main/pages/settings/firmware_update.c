@@ -70,10 +70,7 @@ static void install_task(void *arg) {
 // ── Install progress screen ──
 
 static void destroy_install_screen(void) {
-  if (install_screen) {
-    lv_obj_del(install_screen);
-    install_screen = NULL;
-  }
+  ui_delete_obj(&install_screen);
   install_bar = NULL;
   install_label = NULL;
 }
@@ -127,10 +124,7 @@ static void poll_timer_cb(lv_timer_t *timer) {
 
   if (!installing) {
     // Verification finished
-    if (verify_dialog) {
-      lv_obj_del(verify_dialog);
-      verify_dialog = NULL;
-    }
+    ui_delete_obj(&verify_dialog);
     if (task_result != 0) {
       dialog_show_error_timeout(task_err, NULL, 0);
       return;
@@ -163,10 +157,7 @@ static void start_task(TaskFunction_t fn, const char *name) {
   if (xTaskCreatePinnedToCore(fn, name, UPDATE_TASK_STACK_SIZE, NULL, 5, NULL,
                               1) != pdPASS) {
     __atomic_store_n(&task_running, false, __ATOMIC_RELEASE);
-    if (verify_dialog) {
-      lv_obj_del(verify_dialog);
-      verify_dialog = NULL;
-    }
+    ui_delete_obj(&verify_dialog);
     if (installing) {
       installing = false;
       destroy_install_screen();
@@ -236,10 +227,7 @@ void firmware_update_page_destroy(void) {
     lv_timer_del(poll_timer);
     poll_timer = NULL;
   }
-  if (verify_dialog) {
-    lv_obj_del(verify_dialog);
-    verify_dialog = NULL;
-  }
+  ui_delete_obj(&verify_dialog);
   destroy_install_screen();
   sd_file_browser_destroy();
   return_callback = NULL;

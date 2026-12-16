@@ -125,14 +125,11 @@ static void login_nav_create(lv_obj_t *parent, void (*return_cb)(void),
 }
 
 static void login_nav_destroy(void) {
-  if (s.power_button)
-    lv_obj_del(s.power_button);
-  if (s.about_button)
-    lv_obj_del(s.about_button);
+  ui_delete_obj(&s.power_button);
+  ui_delete_obj(&s.about_button);
   if (s.menu)
     ui_menu_destroy(s.menu);
-  if (s.screen)
-    lv_obj_del(s.screen);
+  ui_delete_obj(&s.screen);
   memset(&s, 0, sizeof(s));
 }
 

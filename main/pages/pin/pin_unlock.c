@@ -82,10 +82,7 @@ static void continue_btn_cb(lv_event_t *e) {
   ui_hide(pin_ctx.words_warning);
   pin_ctx.words_visible = false;
   // Keep keystroke_cache populated so identical prefix won't retrigger
-  if (pin_ctx.continue_btn) {
-    lv_obj_delete(pin_ctx.continue_btn);
-    pin_ctx.continue_btn = NULL;
-  }
+  ui_delete_obj(&pin_ctx.continue_btn);
   ui_show(pin_ctx.text_input.keyboard);
   if (pin_ctx.text_input.textarea)
     lv_obj_clear_state(pin_ctx.text_input.textarea, LV_STATE_DISABLED);

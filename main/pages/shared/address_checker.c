@@ -39,12 +39,7 @@ static void perform_sweep_deferred(lv_timer_t *timer);
 static void show_source_picker(void);
 static void destroy_source_picker(void);
 
-static void dismiss_progress(void) {
-  if (progress_dialog) {
-    lv_obj_delete(progress_dialog);
-    progress_dialog = NULL;
-  }
-}
+static void dismiss_progress(void) { ui_delete_obj(&progress_dialog); }
 
 static void ac_picker_changed_cb(const wallet_source_t *src, void *user_data) {
   (void)user_data;
@@ -54,10 +49,7 @@ static void ac_picker_changed_cb(const wallet_source_t *src, void *user_data) {
 static void destroy_source_picker(void) {
   wallet_source_picker_destroy(ac_picker);
   ac_picker = NULL;
-  if (ac_overlay) {
-    lv_obj_del(ac_overlay);
-    ac_overlay = NULL;
-  }
+  ui_delete_obj(&ac_overlay);
 }
 
 static void ac_verify_btn_cb(lv_event_t *e) {

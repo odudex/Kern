@@ -78,22 +78,13 @@ static bool key_snapshot_changed(void) {
 }
 
 static void home_destroy_widgets(void) {
-  if (s.power_button) {
-    lv_obj_del(s.power_button);
-    s.power_button = NULL;
-  }
-  if (s.settings_button) {
-    lv_obj_del(s.settings_button);
-    s.settings_button = NULL;
-  }
+  ui_delete_obj(&s.power_button);
+  ui_delete_obj(&s.settings_button);
   if (s.main_menu) {
     ui_menu_destroy(s.main_menu);
     s.main_menu = NULL;
   }
-  if (s.screen) {
-    lv_obj_del(s.screen);
-    s.screen = NULL;
-  }
+  ui_delete_obj(&s.screen);
 }
 
 static void home_build_widgets(lv_obj_t *parent) {
