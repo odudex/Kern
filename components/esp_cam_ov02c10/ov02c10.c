@@ -12,7 +12,9 @@
  * (github.com/guitionofficial/P4-series), which adds this sensor to Espressif's
  * component:
  *   - built as a component of its own against the registry's esp_cam_sensor
- *   - only the 1288x728 RAW10 mode is kept, and the Kconfig options are gone
+ *   - only the 1288x728 RAW10 mode is kept, re-windowed to a centred 800x800
+ *     square (matching the scanner's crop while using more sensor height and
+ *     fewer PSRAM writes), and the Kconfig options are gone
  *   - per-frame exposure and gain logging lowered to debug
  *   - the gain steps are computed from the datasheet's register layout, in
  *     place of a table that had the analog and digital gain registers swapped
@@ -40,7 +42,7 @@
 #include "ov02c10_regs.h"
 #include "ov02c10_types.h"
 
-#include "ov02c10_mipi_1lane_24Minput_1288x728_raw10_30fps.h"
+#include "ov02c10_mipi_1lane_24Minput_800x800_raw10_30fps.h"
 
 typedef struct {
   uint32_t exposure_val;
@@ -121,15 +123,15 @@ static const esp_cam_sensor_isp_info_t ov02c10_isp_info_mipi[] = {
 static const esp_cam_sensor_format_t ov02c10_format_info_mipi[] = {
     /* For MIPI */
     {
-        .name = "MIPI_1lane_24Minput_RAW10_1288x728_30fps",
+        .name = "MIPI_1lane_24Minput_RAW10_800x800_30fps",
         .format = ESP_CAM_SENSOR_PIXFORMAT_RAW10,
         .port = ESP_CAM_SENSOR_MIPI_CSI,
         .xclk = 24000000,
-        .width = 1288,
-        .height = 728,
-        .regs = ov02c10_mipi_1lane_24Minput_1288x728_raw10_30fps,
+        .width = 800,
+        .height = 800,
+        .regs = ov02c10_mipi_1lane_24Minput_800x800_raw10_30fps,
         .regs_size =
-            ARRAY_SIZE(ov02c10_mipi_1lane_24Minput_1288x728_raw10_30fps),
+            ARRAY_SIZE(ov02c10_mipi_1lane_24Minput_800x800_raw10_30fps),
         .fps = 30,
         .isp_info = &ov02c10_isp_info_mipi[0],
         .mipi_info =
