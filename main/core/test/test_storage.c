@@ -12,6 +12,7 @@
 #include "../kef.h"
 #include "../storage.h"
 #include <dirent.h>
+#include <errno.h>
 #include <esp_partition.h>
 #include <esp_spiffs.h>
 #include <fcntl.h>
@@ -74,7 +75,13 @@ int host_storage_stat(const char *path, struct stat *st) {
   return stat(rebase(path, b, sizeof(b)), st);
 }
 
+static bool mkdir_fails;
+
 int host_storage_mkdir(const char *path, mode_t mode) {
+  if (mkdir_fails) {
+    errno = EACCES;
+    return -1;
+  }
   char b[512];
   return mkdir(rebase(path, b, sizeof(b)), mode);
 }
@@ -228,7 +235,7 @@ esp_err_t esp_partition_write(const esp_partition_t *p, size_t o, const void *d,
 /* ---------- SD card fake ---------- */
 
 static bool sd_mounted;
-static esp_err_t sd_init_ret;
+static esp_err_t sd_init_ret, sd_list_ret;
 static int sd_init_calls, sd_write_calls;
 
 esp_err_t sd_card_init(void) {
@@ -304,6 +311,8 @@ esp_err_t sd_card_list_files(const char *dir_path, char ***files_out,
                              int *count_out) {
   if (!sd_mounted)
     return ESP_ERR_INVALID_STATE;
+  if (sd_list_ret != ESP_OK)
+    return sd_list_ret;
   char b[512];
   DIR *dir = opendir(rebase(dir_path, b, sizeof(b)));
   if (!dir)
@@ -345,7 +354,8 @@ static void fakes_reset(void) {
   partition_missing = false;
   op_log[0] = '\0';
   sd_mounted = false;
-  sd_init_ret = ESP_OK;
+  sd_init_ret = sd_list_ret = ESP_OK;
+  mkdir_fails = false;
   sd_init_calls = sd_write_calls = 0;
 }
 
@@ -701,6 +711,16 @@ static void test_sd_mnemonics(void) {
   check("sd: exists is false while unmounted",
         !storage_mnemonic_exists(STORAGE_SD, "Seed"));
   sd_init_ret = ESP_OK;
+
+  mkdir_fails = true;
+  check("sd: a card the folder cannot be made on lists as empty",
+        storage_list_mnemonics(STORAGE_SD, &files, &count) == ESP_OK &&
+            count == 0 && files == NULL && !host_exists("/sdcard/kern"));
+  mkdir_fails = false;
+  sd_list_ret = ESP_FAIL;
+  check("sd: a read error propagates from list",
+        storage_list_mnemonics(STORAGE_SD, &files, &count) == ESP_FAIL);
+  sd_list_ret = ESP_OK;
 
   check("sd: save mnemonic", storage_save_mnemonic(STORAGE_SD, "My Seed", BLOB,
                                                    sizeof(BLOB)) == ESP_OK);

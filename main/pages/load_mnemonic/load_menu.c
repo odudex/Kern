@@ -98,6 +98,7 @@ static void success_from_kef_decrypt_cb(const uint8_t *data, size_t len) {
 
 static void return_from_qr_scanner_cb(void) {
   size_t content_len = 0;
+  bool scanned = qr_scanner_has_completed_result();
   char *scanned_content =
       qr_scanner_get_completed_content_with_len(&content_len);
 
@@ -126,6 +127,8 @@ static void return_from_qr_scanner_cb(void) {
     SECURE_FREE_BUFFER(scanned_content, content_len);
   } else {
     load_menu_page_show();
+    if (scanned)
+      dialog_show_error_timeout("Could not read the QR code", NULL, 0);
   }
 }
 

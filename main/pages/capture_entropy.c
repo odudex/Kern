@@ -343,6 +343,7 @@ void capture_entropy_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
 
   if (!camera_init()) {
     ESP_LOGE(TAG, "Failed to initialize camera");
+    dialog_show_error_timeout("Failed to start camera", s.return_callback, 0);
     return;
   }
 

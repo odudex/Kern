@@ -195,7 +195,7 @@ static esp_err_t list_dir(const char *dir_path, bool include_dirs,
     const char *rpath = rewrite_path(dir_path, buf, sizeof(buf));
     if (!rpath) return ESP_ERR_INVALID_ARG;
     DIR *d = opendir(rpath);
-    if (!d) return ESP_FAIL;
+    if (!d) return errno == ENOENT ? ESP_ERR_NOT_FOUND : ESP_FAIL;
 
     char **names = NULL;
     bool *is_dir = NULL;
