@@ -32,10 +32,11 @@ KERN_WARN_UNUSED_RESULT esp_err_t settings_init(void);
 void settings_deinit(void);
 
 /* The settings_set_* family deliberately carries no KERN_WARN_UNUSED_RESULT:
- * these persist a preference the caller has already applied in this session,
- * and no caller can do anything useful about a failed write. settings.c logs
- * every failure with the key that could not be stored. Functions whose result
- * a caller must act on - init and reset_all - do carry it. */
+ * most persist a preference the caller has already applied in this session,
+ * and settings.c logs every failure with the key that could not be stored. The
+ * wallet settings toggles only apply once stored, so their page shows a failed
+ * write. Functions whose result a caller must act on - init and reset_all - do
+ * carry it. */
 wallet_network_t settings_get_network(void);
 esp_err_t settings_set_network(wallet_network_t network);
 KERN_WARN_UNUSED_RESULT uint8_t settings_get_brightness(void);
