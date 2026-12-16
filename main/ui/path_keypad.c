@@ -222,7 +222,6 @@ void ui_path_keypad_close(ui_path_keypad_t **handle) {
 
   ui_path_keypad_t *keypad = *handle;
   *handle = NULL;
-  if (keypad->container)
-    lv_obj_del(keypad->container);
+  ui_delete_obj(&keypad->container);
   free(keypad);
 }

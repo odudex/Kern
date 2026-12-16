@@ -80,12 +80,7 @@ static void show_threshold_page(void) {
       threshold_options, sel, threshold_dropdown_cb, threshold_back_cb);
 }
 
-static void destroy_threshold_page(void) {
-  if (threshold_screen) {
-    lv_obj_delete(threshold_screen);
-    threshold_screen = NULL;
-  }
-}
+static void destroy_threshold_page(void) { ui_delete_obj(&threshold_screen); }
 
 // ---------------------------------------------------------------------------
 // Disable PIN
@@ -150,9 +145,6 @@ void pin_settings_page_destroy(void) {
     ui_menu_destroy(settings_menu);
     settings_menu = NULL;
   }
-  if (settings_screen) {
-    lv_obj_delete(settings_screen);
-    settings_screen = NULL;
-  }
+  ui_delete_obj(&settings_screen);
   return_callback = NULL;
 }

@@ -72,10 +72,7 @@ static void do_save_kef(void) {
   pending_envelope_len = 0;
   pending_id = NULL;
 
-  if (progress_dialog) {
-    lv_obj_del(progress_dialog);
-    progress_dialog = NULL;
-  }
+  ui_delete_obj(&progress_dialog);
   kef_encrypt_page_destroy();
 
   if (ret == ESP_OK)
@@ -101,10 +98,7 @@ static void do_save_named(const char *id) {
         strlen(descriptor_text), STORAGE_DESCRIPTOR_TXT);
   }
 
-  if (progress_dialog) {
-    lv_obj_del(progress_dialog);
-    progress_dialog = NULL;
-  }
+  ui_delete_obj(&progress_dialog);
 
   if (ret == ESP_OK) {
     char path[96];
@@ -133,10 +127,7 @@ static void overwrite_confirm_cb(bool confirmed, void *user_data) {
       pending_envelope = NULL;
       pending_envelope_len = 0;
       pending_id = NULL;
-      if (progress_dialog) {
-        lv_obj_del(progress_dialog);
-        progress_dialog = NULL;
-      }
+      ui_delete_obj(&progress_dialog);
       kef_encrypt_page_destroy();
     }
     go_back();
@@ -150,10 +141,7 @@ static void deferred_save_encrypted_cb(lv_timer_t *timer) {
 
   if (storage_descriptor_exists(target_location, pending_id,
                                 STORAGE_DESCRIPTOR_KEF)) {
-    if (progress_dialog) {
-      lv_obj_del(progress_dialog);
-      progress_dialog = NULL;
-    }
+    ui_delete_obj(&progress_dialog);
     dialog_show_danger_confirm(
         "A descriptor with this ID\nalready exists. Overwrite?",
         overwrite_confirm_cb, NULL, DIALOG_STYLE_OVERLAY);
@@ -186,10 +174,7 @@ static void deferred_save_plaintext_cb(lv_timer_t *timer) {
 
   if (storage_descriptor_exists(target_location, pending_plaintext_id,
                                 target_format)) {
-    if (progress_dialog) {
-      lv_obj_del(progress_dialog);
-      progress_dialog = NULL;
-    }
+    ui_delete_obj(&progress_dialog);
     dialog_show_danger_confirm(
         "A descriptor with this ID already exists. Overwrite?",
         overwrite_confirm_cb, NULL, DIALOG_STYLE_OVERLAY);
@@ -272,10 +257,7 @@ void store_descriptor_page_show(void) { ui_show(main_screen); }
 void store_descriptor_page_destroy(void) {
   session_cleanup_unregister(store_descriptor_page_destroy);
   ui_oneshot_cancel(&save_timer);
-  if (progress_dialog) {
-    lv_obj_del(progress_dialog);
-    progress_dialog = NULL;
-  }
+  ui_delete_obj(&progress_dialog);
 
   kef_encrypt_page_destroy();
 
@@ -295,10 +277,7 @@ void store_descriptor_page_destroy(void) {
     descriptor_text = NULL;
   }
 
-  if (main_screen) {
-    lv_obj_del(main_screen);
-    main_screen = NULL;
-  }
+  ui_delete_obj(&main_screen);
 
   return_callback = NULL;
 }

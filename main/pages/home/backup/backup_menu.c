@@ -101,7 +101,6 @@ void backup_menu_page_destroy(void) {
   session_cleanup_unregister(backup_menu_page_destroy);
   if (s.menu)
     ui_menu_destroy(s.menu);
-  if (s.screen)
-    lv_obj_del(s.screen);
+  ui_delete_obj(&s.screen);
   memset(&s, 0, sizeof(s));
 }

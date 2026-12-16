@@ -422,10 +422,7 @@ void mnemonic_xor_page_destroy(void) {
   cleanup_screen_content();
   clear_xored_secret();
 
-  if (s.screen) {
-    lv_obj_del(s.screen);
-    s.screen = NULL;
-  }
+  ui_delete_obj(&s.screen);
 
   memset(&s, 0, sizeof(s));
 }

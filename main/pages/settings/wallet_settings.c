@@ -324,12 +324,10 @@ void wallet_settings_page_hide(void) {
 void wallet_settings_page_destroy(void) {
   session_cleanup_unregister(wallet_settings_page_destroy);
 
-  if (s.screen)
-    lv_obj_del(s.screen);
+  ui_delete_obj(&s.screen);
   // Back button lives on the parent screen, not s.screen, so deleting the
   // screen above doesn't take it down — delete it explicitly.
-  if (s.back_button)
-    lv_obj_del(s.back_button);
+  ui_delete_obj(&s.back_button);
 
   memset(&s, 0, sizeof(s));
   s.selected_network = WALLET_NETWORK_DEFAULT;

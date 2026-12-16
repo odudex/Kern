@@ -229,7 +229,6 @@ void ui_numeric_keypad_close(ui_numeric_keypad_t **handle) {
 
   ui_numeric_keypad_t *keypad = *handle;
   *handle = NULL;
-  if (keypad->container)
-    lv_obj_del(keypad->container);
+  ui_delete_obj(&keypad->container);
   free(keypad);
 }

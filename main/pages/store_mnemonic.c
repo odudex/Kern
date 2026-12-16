@@ -58,10 +58,7 @@ static void do_save(void) {
   pending_envelope_len = 0;
   pending_id = NULL;
 
-  if (progress_dialog) {
-    lv_obj_del(progress_dialog);
-    progress_dialog = NULL;
-  }
+  ui_delete_obj(&progress_dialog);
   kef_encrypt_page_destroy();
 
   if (ret == ESP_OK) {
@@ -85,10 +82,7 @@ static void overwrite_confirm_cb(bool confirmed, void *user_data) {
     pending_envelope = NULL;
     pending_envelope_len = 0;
     pending_id = NULL;
-    if (progress_dialog) {
-      lv_obj_del(progress_dialog);
-      progress_dialog = NULL;
-    }
+    ui_delete_obj(&progress_dialog);
     kef_encrypt_page_destroy();
     go_back();
   }
@@ -98,10 +92,7 @@ static void deferred_save_cb(lv_timer_t *timer) {
   (void)timer;
 
   if (storage_mnemonic_exists(target_location, pending_id)) {
-    if (progress_dialog) {
-      lv_obj_del(progress_dialog);
-      progress_dialog = NULL;
-    }
+    ui_delete_obj(&progress_dialog);
     dialog_show_danger_confirm(
         "A backup with this ID already exists. Overwrite?",
         overwrite_confirm_cb, NULL, DIALOG_STYLE_OVERLAY);
@@ -182,10 +173,7 @@ void store_mnemonic_page_hide(void) { ui_hide(main_screen); }
 void store_mnemonic_page_destroy(void) {
   session_cleanup_unregister(store_mnemonic_page_destroy);
   ui_oneshot_cancel(&save_timer);
-  if (progress_dialog) {
-    lv_obj_del(progress_dialog);
-    progress_dialog = NULL;
-  }
+  ui_delete_obj(&progress_dialog);
 
   kef_encrypt_page_destroy();
 
@@ -196,10 +184,7 @@ void store_mnemonic_page_destroy(void) {
   SECURE_FREE_BUFFER(compact_seedqr_data, compact_seedqr_len);
   compact_seedqr_len = 0;
 
-  if (main_screen) {
-    lv_obj_del(main_screen);
-    main_screen = NULL;
-  }
+  ui_delete_obj(&main_screen);
 
   return_callback = NULL;
 }

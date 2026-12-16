@@ -382,10 +382,7 @@ void ui_text_input_destroy(ui_text_input_t *input) {
     lv_group_del(input->input_group);
     input->input_group = NULL;
   }
-  if (input->keyboard) {
-    lv_obj_del(input->keyboard);
-    input->keyboard = NULL;
-  }
+  ui_delete_obj(&input->keyboard);
   input->textarea = NULL;
   input->eye_btn = NULL;
   input->eye_label = NULL;

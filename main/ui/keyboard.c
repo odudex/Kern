@@ -229,11 +229,8 @@ void ui_keyboard_hide(ui_keyboard_t *kb) {
 void ui_keyboard_destroy(ui_keyboard_t *kb) {
   if (!kb)
     return;
-  if (kb->btnmatrix)
-    lv_obj_del(kb->btnmatrix);
-  if (kb->input_label)
-    lv_obj_del(kb->input_label);
-  if (kb->title_label)
-    lv_obj_del(kb->title_label);
+  ui_delete_obj(&kb->btnmatrix);
+  ui_delete_obj(&kb->input_label);
+  ui_delete_obj(&kb->title_label);
   free(kb);
 }

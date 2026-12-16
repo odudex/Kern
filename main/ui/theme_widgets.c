@@ -505,3 +505,10 @@ void ui_hide(lv_obj_t *obj) {
   if (obj)
     lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
 }
+
+void ui_delete_obj(lv_obj_t **obj) {
+  if (!obj || !*obj)
+    return;
+  lv_obj_del(*obj);
+  *obj = NULL;
+}

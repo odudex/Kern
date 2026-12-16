@@ -3,6 +3,7 @@
 #include "wipe_flash_dialog.h"
 #include "../../core/storage.h"
 #include "../../ui/dialog.h"
+#include "../../ui/theme_widgets.h"
 #include "../../utils/session_cleanup.h"
 #include <lvgl.h>
 #include <stddef.h>
@@ -22,10 +23,7 @@ static void deferred_wipe_cb(lv_timer_t *timer) {
   wipe_timer = NULL;
   esp_err_t ret = storage_wipe_flash();
 
-  if (wipe_progress) {
-    lv_obj_del(wipe_progress);
-    wipe_progress = NULL;
-  }
+  ui_delete_obj(&wipe_progress);
 
   if (ret == ESP_OK) {
     dialog_show_info("Wiped", "Flash storage erased", wipe_complete_cb, NULL,
@@ -61,9 +59,6 @@ void wipe_flash_dialog_cleanup(void) {
     lv_timer_del(wipe_timer);
     wipe_timer = NULL;
   }
-  if (wipe_progress) {
-    lv_obj_del(wipe_progress);
-    wipe_progress = NULL;
-  }
+  ui_delete_obj(&wipe_progress);
   wipe_done_cb = NULL;
 }

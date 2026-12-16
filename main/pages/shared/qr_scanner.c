@@ -490,10 +490,7 @@ void qr_scanner_page_destroy(void) {
     ESP_LOGW(TAG, "Failed to lock display for UI cleanup");
 
   s.camera_img = NULL;
-  if (s.screen) {
-    lv_obj_del(s.screen);
-    s.screen = NULL;
-  }
+  ui_delete_obj(&s.screen);
 
   if (display_locked)
     bsp_display_unlock();

@@ -162,12 +162,7 @@ void pin_create_content_area(void) {
   lv_obj_set_style_pad_gap(pin_ctx.content_area, 8, 0);
 }
 
-void pin_dismiss_processing(void) {
-  if (pin_ctx.progress_dialog) {
-    lv_obj_delete(pin_ctx.progress_dialog);
-    pin_ctx.progress_dialog = NULL;
-  }
-}
+void pin_dismiss_processing(void) { ui_delete_obj(&pin_ctx.progress_dialog); }
 
 void pin_show_processing(lv_timer_cb_t callback) {
   pin_ctx.progress_dialog =
@@ -354,9 +349,6 @@ void pin_page_destroy(void) {
   ui_oneshot_cancel(&pin_ctx.restart_timer);
   pin_dismiss_processing();
   pin_clear_state();
-  if (pin_ctx.page_screen) {
-    lv_obj_delete(pin_ctx.page_screen);
-    pin_ctx.page_screen = NULL;
-  }
+  ui_delete_obj(&pin_ctx.page_screen);
   secure_memzero(&pin_ctx, sizeof(pin_ctx));
 }

@@ -60,22 +60,10 @@ static void clear_derived_secrets(void) {
 static void cleanup_flow_ui(void) {
   ui_numeric_keypad_close(&active_keypad);
 
-  if (flow_back_btn) {
-    lv_obj_del(flow_back_btn);
-    flow_back_btn = NULL;
-  }
-  if (result_header) {
-    lv_obj_del(result_header);
-    result_header = NULL;
-  }
-  if (result_content) {
-    lv_obj_del(result_content);
-    result_content = NULL;
-  }
-  if (load_btn) {
-    lv_obj_del(load_btn);
-    load_btn = NULL;
-  }
+  ui_delete_obj(&flow_back_btn);
+  ui_delete_obj(&result_header);
+  ui_delete_obj(&result_content);
+  ui_delete_obj(&load_btn);
 }
 
 static bool derive_child_mnemonic(void) {
@@ -445,10 +433,7 @@ void bip85_page_destroy(void) {
   cleanup_flow_ui();
   clear_derived_secrets();
 
-  if (bip85_screen) {
-    lv_obj_del(bip85_screen);
-    bip85_screen = NULL;
-  }
+  ui_delete_obj(&bip85_screen);
 
   return_callback = NULL;
   success_callback = NULL;

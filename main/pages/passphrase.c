@@ -107,10 +107,7 @@ void passphrase_page_hide(void) {
 void passphrase_page_destroy(void) {
   session_cleanup_unregister(passphrase_page_destroy);
   ui_text_input_destroy(&text_input);
-  if (passphrase_screen) {
-    lv_obj_del(passphrase_screen);
-    passphrase_screen = NULL;
-  }
+  ui_delete_obj(&passphrase_screen);
   return_callback = NULL;
   success_callback = NULL;
 }

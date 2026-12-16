@@ -132,9 +132,6 @@ void about_page_hide(void) { ui_hide(about_screen); }
 
 void about_page_destroy(void) {
   session_cleanup_unregister(about_page_destroy);
-  if (about_screen) {
-    lv_obj_del(about_screen);
-    about_screen = NULL;
-  }
+  ui_delete_obj(&about_screen);
   return_callback = NULL;
 }

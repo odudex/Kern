@@ -96,12 +96,7 @@ static void show_timeout_page(void) {
                               timeout_dropdown_cb, timeout_back_cb);
 }
 
-static void destroy_timeout_page(void) {
-  if (timeout_screen) {
-    lv_obj_delete(timeout_screen);
-    timeout_screen = NULL;
-  }
-}
+static void destroy_timeout_page(void) { ui_delete_obj(&timeout_screen); }
 
 // ── Secure boot ──
 
@@ -160,9 +155,6 @@ void security_settings_page_destroy(void) {
     ui_menu_destroy(security_menu);
     security_menu = NULL;
   }
-  if (security_screen) {
-    lv_obj_delete(security_screen);
-    security_screen = NULL;
-  }
+  ui_delete_obj(&security_screen);
   return_callback = NULL;
 }
