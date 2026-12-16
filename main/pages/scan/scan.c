@@ -14,7 +14,6 @@
 #include "../../core/message_sign.h"
 #include "../../core/payload_classify.h"
 #include "../../core/psbt.h"
-#include "../../core/wallet.h"
 #include "../../qr/parser.h"
 #include "../../ui/dialog.h"
 #include "../../ui/oneshot.h"
@@ -119,25 +118,11 @@ static void finish_dispatch(char *qr_content, size_t qr_content_len,
       SECURE_FREE_STRING(qr_content);
       return;
 
-    case PAYLOAD_KIND_ADDRESS: {
-      wallet_network_t net = wallet_get_network();
-      unsigned on = c.address_network;
+    case PAYLOAD_KIND_ADDRESS:
       payload_classify_free(&c);
-      if (on & (1u << net)) {
-        scan_handle_address(qr_content);
-      } else {
-        wallet_network_t of =
-            on & PAYLOAD_ADDRESS_MAINNET   ? WALLET_NETWORK_MAINNET
-            : on & PAYLOAD_ADDRESS_TESTNET ? WALLET_NETWORK_TESTNET
-                                           : WALLET_NETWORK_REGTEST;
-        char msg[64];
-        snprintf(msg, sizeof(msg), "Address is for %s, wallet is on %s",
-                 wallet_network_name(of), wallet_network_name(net));
-        dialog_show_error_timeout(msg, scan_ctx.return_cb, 3000);
-      }
+      scan_handle_address(qr_content);
       SECURE_FREE_STRING(qr_content);
       return;
-    }
 
     case PAYLOAD_KIND_MNEMONIC:
       payload_classify_free(&c);
