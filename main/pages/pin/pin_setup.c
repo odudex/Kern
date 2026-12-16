@@ -12,7 +12,7 @@
 #include <lvgl.h>
 #include <string.h>
 
-static void pin_mismatch_dismissed_cb(void) {
+static void restart_setup_cb(void) {
   pin_transition_to(PIN_STATE_SETUP_FULL_PIN);
 }
 
@@ -36,8 +36,7 @@ void pin_handle_setup_confirm_submit(const char *text, size_t len) {
     ui_secure_clear_textarea(pin_ctx.text_input.textarea);
     // Defer the rebuild until the dialog dismisses; rebuilding now would
     // add the new keyboard above the error modal and hide the message.
-    dialog_show_error_timeout("PINs don't match", pin_mismatch_dismissed_cb,
-                              1500);
+    dialog_show_error_timeout("PINs don't match", restart_setup_cb, 1500);
     return;
   }
   ui_secure_clear_textarea(pin_ctx.text_input.textarea);
@@ -58,9 +57,8 @@ static void deferred_pin_save(lv_timer_t *timer) {
   pin_clear_buffers();
   pin_dismiss_processing();
   if (err != ESP_OK) {
-    dialog_show_error_timeout("Failed to save PIN. Please try again.", NULL,
-                              2000);
-    pin_transition_to(PIN_STATE_SETUP_FULL_PIN);
+    dialog_show_error_timeout("Failed to save PIN. Please try again.",
+                              restart_setup_cb, 2000);
     return;
   }
   if (pin_ctx.on_complete)
@@ -90,6 +88,13 @@ static void proceed_to_save(void) {
     return;
   }
   pin_transition_to(PIN_STATE_SETUP_NVS_ENC);
+}
+
+// The split picker announced the words, so the user is told there are none
+static void save_without_words(void) {
+  dialog_show_error_timeout("Anti-phishing words are unavailable on this "
+                            "device. Continuing without them.",
+                            proceed_to_save, 3000);
 }
 
 // ---------------------------------------------------------------------------
@@ -164,7 +169,7 @@ static void split_confirm_cb(lv_event_t *e) {
   else if (status == PIN_EFUSE_PROVISIONED)
     pin_transition_to(PIN_STATE_SETUP_SHOW_WORDS);
   else
-    proceed_to_save();
+    save_without_words();
 }
 
 void pin_build_split_state(void) {
@@ -243,6 +248,13 @@ void pin_build_split_state(void) {
 // eFuse provisioning dialog
 // ---------------------------------------------------------------------------
 
+static void efuse_step_done(void) {
+  if (pin_efuse_check() == PIN_EFUSE_PROVISIONED)
+    pin_transition_to(PIN_STATE_SETUP_SHOW_WORDS);
+  else
+    proceed_to_save();
+}
+
 static void efuse_confirm_result(bool confirmed, void *user_data) {
   (void)user_data;
   if (confirmed) {
@@ -253,17 +265,14 @@ static void efuse_confirm_result(bool confirmed, void *user_data) {
       lv_obj_delete(progress);
 
     if (err != ESP_OK) {
+      // The next step would cover the message, so it waits for it
       dialog_show_error_timeout("eFuse provisioning failed. "
                                 "Anti-phishing will be unavailable.",
-                                NULL, 3000);
+                                efuse_step_done, 3000);
+      return;
     }
   }
-
-  if (pin_efuse_check() == PIN_EFUSE_PROVISIONED) {
-    pin_transition_to(PIN_STATE_SETUP_SHOW_WORDS);
-  } else {
-    proceed_to_save();
-  }
+  efuse_step_done();
 }
 
 void pin_show_efuse_confirm(void) {
@@ -344,7 +353,8 @@ static void build_setup_words_deferred(lv_timer_t *timer) {
 
   if (err != ESP_OK || !word1 || !word2) {
     // HMAC failed — skip words, continue via the NVS-encryption gate
-    proceed_to_save();
+    pin_dismiss_processing();
+    save_without_words();
     return;
   }
 

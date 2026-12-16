@@ -49,9 +49,10 @@ static bool migration_pending(void) {
 
 // Declining the migration is meant to leave the device with no PIN. If the
 // removal fails the PIN is still set, so say so rather than letting the user
-// believe it is gone.
-static void remove_pin_or_warn(void) {
+// believe it is gone, and say it last: the login page would cover it.
+static void finish_without_pin(void) {
   esp_err_t err = pin_remove();
+  unlock_finished();
   if (err != ESP_OK) {
     ESP_LOGE(TAG, "PIN removal failed: %s", esp_err_to_name(err));
     dialog_show_error_timeout("Could not remove the PIN - it is still set",
@@ -65,16 +66,14 @@ static void migration_setup_done(void) {
 }
 
 static void migration_setup_cancel(void) {
-  remove_pin_or_warn();
   pin_page_destroy();
-  unlock_finished();
+  finish_without_pin();
 }
 
 static void migration_confirm_result(bool confirmed, void *user_data) {
   (void)user_data;
   if (!confirmed) {
-    remove_pin_or_warn();
-    unlock_finished();
+    finish_without_pin();
     return;
   }
   pin_page_create(lv_screen_active(), PIN_PAGE_SETUP, migration_setup_done,
