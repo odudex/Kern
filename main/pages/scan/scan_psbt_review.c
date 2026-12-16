@@ -97,8 +97,12 @@ static void
 psbt_descriptor_validation_cb(const descriptor_validation_outcome_t *outcome,
                               void *user_data) {
   (void)user_data;
-  if (outcome->result != VALIDATION_SUCCESS)
-    descriptor_loader_show_error(outcome);
+  // Resumed first: the review's prompt would cover the error
+  scan_psbt_resume_review(true);
+  descriptor_loader_show_error(outcome);
+}
+
+static void psbt_descriptor_unreadable_cb(void) {
   scan_psbt_resume_review(true);
 }
 
@@ -109,7 +113,8 @@ static void return_from_descriptor_scanner_cb(void) {
     scan_psbt_resume_review(false);
     return;
   }
-  descriptor_loader_process_scanner(psbt_descriptor_validation_cb, NULL, NULL);
+  descriptor_loader_process_scanner(psbt_descriptor_validation_cb, NULL,
+                                    psbt_descriptor_unreadable_cb);
 }
 
 static void psbt_desc_qr_cb(void) {

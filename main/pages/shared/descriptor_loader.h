@@ -24,7 +24,8 @@ void descriptor_loader_show_rejected_notice(void);
 /**
  * Extract descriptor from QR scanner, normalize, and validate.
  * Cleans up scanner pages (hide + destroy). Calls validation_cb with result.
- * If extraction fails, shows an error dialog and optionally calls error_cb.
+ * If extraction fails, shows an error dialog and calls error_cb, when not NULL,
+ * once it closes.
  */
 void descriptor_loader_process_scanner(validation_complete_cb validation_cb,
                                        void *user_data, void (*error_cb)(void));
