@@ -42,6 +42,7 @@ static size_t request_len;
 static uint8_t response[1024];
 static size_t response_len;
 static void (*response_done)(void);
+static bool viewer_fails;
 
 bool __real_qr_viewer_page_create_with_binary(lv_obj_t *parent,
                                               const uint8_t *data, size_t len,
@@ -57,6 +58,8 @@ bool __wrap_qr_viewer_page_create_with_binary(lv_obj_t *parent,
   memcpy(response, data, len);
   response_len = len;
   response_done = return_cb;
+  if (viewer_fails)
+    return false;
   return __real_qr_viewer_page_create_with_binary(
       parent, data, len, hex, density_divisor, title, return_cb);
 }
@@ -194,7 +197,8 @@ static void start_sign(const char *alias, const char *descriptor) {
   bip_flow_start(lv_screen_active(), request, request_len, returned);
 }
 
-/* The response is the error `error` to the request */
+/* The response is the error `error` to the request, and its reason covers it
+ * for up to 3 s, unless the user is who declined */
 static void expect_error(uint8_t error) {
   bip377_response want = {.message_type = request[BIP377_MAGIC_LEN + 1],
                           .is_error = true,
@@ -204,8 +208,20 @@ static void expect_error(uint8_t error) {
   size_t len = 0;
   assert(bip377_response_encode(&want, bytes, sizeof(bytes), &len) ==
          BIP377_OK);
-  assert(response_len > BIP377_HEADER_LEN);
+  assert(response_len > BIP377_HEADER_LEN + 1);
   assert(memcmp(response, bytes, BIP377_HEADER_LEN + 1) == 0);
+
+  char reason[128];
+  size_t reason_len = response[BIP377_HEADER_LEN + 1];
+  assert(reason_len > 0 && reason_len < sizeof(reason));
+  assert(response_len >= BIP377_HEADER_LEN + 2 + reason_len);
+  memcpy(reason, response + BIP377_HEADER_LEN + 2, reason_len);
+  reason[reason_len] = '\0';
+  bool shown = find_label(lv_screen_active(), reason) != NULL;
+  assert(shown == (error != BIP377_RESPONSE_ERROR_USER_DECLINED));
+  lv_tick_inc(3100);
+  lv_timer_handler();
+  assert(!find_label(lv_screen_active(), reason));
 }
 
 /* Receive address 0 of `descriptor` on the libwally network `network` */
@@ -392,6 +408,9 @@ static void test_session_lock(void) {
   start_sign("unknown", NULL);
   expect_error(BIP377_RESPONSE_ERROR_UNKNOWN_DESCRIPTOR_ALIAS);
   finish();
+  start_verify("unknown", NULL);
+  assert(find_label(lv_screen_active(), "Unknown descriptor alias"));
+  lock_session();
 
   /* A signing answer is left from a timer, which a lock has to stop */
   start_sign("mine", NULL);
@@ -399,6 +418,21 @@ static void test_session_lock(void) {
   response_done();
   lock_session();
   puts("PASS: a session lock leaves nothing of a request behind");
+}
+
+/* Without a QR to lie over, the reason would hide that there is none */
+static void test_unshown_response(void) {
+  unsigned before = returns;
+  viewer_fails = true;
+  start_verify("unknown", NULL);
+  viewer_fails = false;
+  assert(find_label(lv_screen_active(), "Failed to display response"));
+  assert(!find_label(lv_screen_active(), "Unknown descriptor alias"));
+  lv_tick_inc(2100);
+  lv_timer_handler();
+  assert(returns == before + 1);
+  assert(lv_obj_get_child_count(lv_screen_active()) == 0);
+  puts("PASS: a response that cannot be shown is reported and left");
 }
 
 /* Signing under a loaded alias reaches the PSBT review, which refuses this
@@ -582,12 +616,9 @@ static void start_register(const char *alias, const char *descriptor) {
   bip_flow_start(lv_screen_active(), request, request_len, returned);
 }
 
-/* A refusal covers its response with the reason for 3 s */
 static void expect_refusal(uint8_t error, const char *reason) {
-  expect_error(error);
   assert(find_label(lv_screen_active(), reason));
-  lv_tick_inc(3100);
-  lv_timer_handler();
+  expect_error(error);
   finish();
 }
 
@@ -788,6 +819,7 @@ int main(void) {
   test_loaded_descriptor(own, foreign);
   test_given_address(own, foreign);
   test_session_lock();
+  test_unshown_response();
   test_sign_refusal();
   test_sign_signatures_only(own);
   test_get_info_max_message();

@@ -53,11 +53,9 @@ static const char *policy_refusal_message(scan_psbt_failure_t refusal) {
 }
 static void policy_reject_dismissed_cb(void *user_data) {
   (void)user_data;
-  if (scan_ctx.psbt_failed_cb) {
-    scan_psbt_fail(policy_refusal, policy_refusal_message(policy_refusal), NULL,
-                   0);
+  if (scan_psbt_report_failure(policy_refusal,
+                               policy_refusal_message(policy_refusal)))
     return;
-  }
   if (scan_ctx.return_cb)
     scan_ctx.return_cb();
 }
@@ -148,11 +146,9 @@ static void psbt_desc_sd_cb(void) {
 
 static void mismatch_dialog_cb(void *user_data) {
   scan_psbt_cleanup();
-  if (scan_ctx.psbt_failed_cb) {
-    scan_psbt_fail(SCAN_PSBT_NETWORK_MISMATCH, "PSBT is for another network",
-                   NULL, 0);
+  if (scan_psbt_report_failure(SCAN_PSBT_NETWORK_MISMATCH,
+                               "PSBT is for another network"))
     return;
-  }
   if (scan_ctx.return_cb) {
     scan_ctx.return_cb();
   }
