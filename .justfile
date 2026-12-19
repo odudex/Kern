@@ -234,6 +234,18 @@ sim-build-webcam board="wave_4b": (_check_board board)
         -DSIM_LCD_V_RES=$(just _sim_v_res {{board}}) \
         && cmake --build build -- -j$(nproc)
 
+# Build the browser emulator into web_emulator/generated/
+web-emulator-build:
+    ./web_emulator/build.sh
+
+# Build one board resolution of the browser emulator
+web-emulator-build-board board="wave_4b": (_check_board board)
+    ./web_emulator/build.sh {{board}}
+
+# Serve the browser emulator
+web-emulator:
+    python3 web_emulator/serve.py
+
 # update subrepo dependencies
 dep:
     git submodule update --init --recursive

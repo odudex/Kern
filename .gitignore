@@ -35,6 +35,10 @@ dev_signing_key.pem
 simulator/build*/
 simulator/sim_data/
 
+# Web emulator
+web_emulator/build/
+web_emulator/generated/
+
 # Tests
 *.dSYM/
 components/secure_memory/test/test_cleanup
