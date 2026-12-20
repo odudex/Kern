@@ -1,11 +1,31 @@
 # Changelog
 
-## [Unreleased]
+## [0.0.24] - 2026-12-20
 
 ### Added
 - BIP-377 signing message protocol support (Get Info, Get Keys, Register/Unregister Descriptor under aliases, Address Verification, and PSBT/signatures-only Signing) over binary BBQr frames, with a Settings toggle for response compression
 - A Regtest network setting. Regtest shares testnet's keys and coin type and has its own `bcrt1` addresses, so an address of one is refused while set to the other
+- Mnemonic XOR in Advanced Tools combines the loaded mnemonic with a second one of the same length, taken from a QR code, manual input, flash or SD card without replacing the wallet. The result is shown with the three fingerprints and can be loaded as the new key. A mnemonic that repeats a word more than three times is refused, whether it is one of the two or the result
+- BIP85 > Base64 PWD in Advanced Tools derives a BIP-85 Base64 password of 20 to 86 characters at an index, shown as text and as a QR code
 - Board target for the Guition JC4880P443C_I_W (`guition_43`), a 4.3" 480x800 ST7701S MIPI DSI board with GT911 touch and an ESP32-C6 that Kern holds in reset. Its camera is an OV02C10, which `esp_cam_sensor` does not carry: the board vendor's driver is its own component (`esp_cam_ov02c10`), with the vendor's 1288x728 RAW10 mode re-windowed to a centred 800x800 square, gain steps computed from the sensor's datasheet (the vendor's table had the analog and digital gain registers swapped, so brightness jumped between steps) and the vendor's image tuning with a damped exposure loop, a gray-world white balance over a wide window (the vendor's colour temperature table left the picture green under daylight), and no sharpen, denoise or lens shading stage. The camera ships facing the front and has to be turned to face the back, where its mirrored readout comes flipped top to bottom: the driver sets the sensor's vertical flip to undo that
+- The simulator renders screenshots of its pages offscreen for four board shapes (`just sim-screenshots`). CI publishes them with the site, where the landing page shows them, and the README shows the transaction review
+- The landing page links the Android app, which runs the simulator on a phone for trying the interface, not for real funds
+
+### Changed
+- A descriptor registration stores its alias inside the backup, under the approval mark, in a flash file named from the alias and the loaded key. One descriptor can be registered under several aliases, and two keys can use the same alias
+- Internal structure: the board headers share one `bsp/board.h` and the unused RGB888 display option is gone, pages delete their widgets through one helper, and the simulator picks its simulated PMIC at run time
+- Updated libwally to 1.7.0 (ECDSA signatures are verified after signing, and a PSBT whose previous transaction does not hash to the input it funds is refused when read, as are non-canonical sizes), cUR (public header fixes) and k_quirc (several codes in one frame no longer hide each other, and codes with blocks of unequal length keep their full error correction)
+
+### Fixed
+- BIP85: loading the derived mnemonic replaced the loaded key without asking. It now confirms first, showing the new fingerprint
+- Public key: a custom derivation path of the other network is refused, with a prompt to switch network first
+- Mnemonic editor: the two-column word grid always filled the left column with twelve words. The columns are now even for every length
+- Address checker: after a scanned address was refused, the addresses stayed hidden behind a blank screen. An address of another network is now named as such
+- Scanning a QR code without a descriptor from the PSBT review left an empty screen, or covered the reason a descriptor was refused. A cancelled scan no longer shows an error
+- PIN setup and migration errors were drawn over by the next page. Missing anti-phishing words are now reported too
+- A wallet settings switch that could not be saved stayed on the value it failed to save. It now flips back and says so, and a failed network change is reported
+- Failures that left a page silent or empty now show an error: the camera not starting, an unreadable QR code, a failed storage listing, address or fingerprint derivation, and low memory
+- Leaving the stored-descriptor page while a BIP138 backup was opening left its timer to fire on the destroyed page
 
 ## [0.0.23] - 2026-12-10
 
