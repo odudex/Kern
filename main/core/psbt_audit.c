@@ -8,11 +8,10 @@
 #include <wally_transaction.h>
 
 /* Locate the output a non_witness_utxo claims to fund, after checking that the
- * transaction really is the one this input spends. libwally applies the same
- * txid check when it signs any ECDSA or taproot key-path input that carries a
- * non_witness_utxo, though not for a taproot script path, and never on the
- * path that reports amounts, so the fee could be read off a fabricated
- * previous transaction that signing would later reject. */
+ * transaction really is the one this input spends. Since 1.7.0 libwally makes
+ * the same check when it parses or serializes a PSBT, so one read from outside
+ * cannot carry a fabricated previous transaction. The check stays: the amounts
+ * a review shows must not rest on that. */
 static const struct wally_tx_output *
 verified_prevout(const struct wally_psbt *psbt, size_t index,
                  const struct wally_tx *prev) {
