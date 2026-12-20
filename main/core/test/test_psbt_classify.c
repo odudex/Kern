@@ -1225,6 +1225,16 @@ static void set_witness_value(struct wally_psbt *psbt, uint64_t satoshi) {
   wally_tx_output_free(utxo);
 }
 
+/* libwally's setters and parser refuse a previous transaction that does not
+ * hash to the prevout. Kern's own checks must hold without them, so a forged
+ * one goes straight into the input. */
+static void set_unchecked_utxo(struct wally_psbt *psbt, size_t index,
+                               const struct wally_tx *prev) {
+  wally_tx_free(psbt->inputs[index].utxo);
+  psbt->inputs[index].utxo = NULL;
+  wally_tx_clone_alloc(prev, 0, &psbt->inputs[index].utxo);
+}
+
 static void test_amount_missing(void) {
   TEST("psbt_get_input_amount: no utxo data -> MISSING");
 
@@ -1311,7 +1321,7 @@ static void test_amount_fabricated_prev_tx(void) {
                          0xffffffff, NULL, 0, NULL, 0);
   wally_tx_add_raw_output(forged, 1000, REF_SPK_P2WPKH, sizeof(REF_SPK_P2WPKH),
                           0);
-  wally_psbt_set_input_utxo(psbt, 0, forged);
+  set_unchecked_utxo(psbt, 0, forged);
 
   psbt_input_amount_t a = psbt_get_input_amount(psbt, 0);
   if (a.status != PSBT_AMOUNT_INVALID)
@@ -3400,7 +3410,7 @@ static void test_trim_v0_keeps_signatures(void) {
     goto done;
   }
   /* Added after signing, which would refuse its txid: trim drops it. */
-  wally_psbt_set_input_utxo(psbt, 0, prev);
+  set_unchecked_utxo(psbt, 0, prev);
   uint8_t hash[32] = {2}, sig[EC_SIGNATURE_LEN];
   uint8_t der[EC_SIGNATURE_DER_MAX_LEN + 1];
   size_t der_len = 0;
@@ -5463,7 +5473,7 @@ static void test_gate_order(void) {
                          0xffffffff, NULL, 0, NULL, 0);
   wally_tx_add_raw_output(forged, 1000, REF_SPK_P2WPKH, sizeof(REF_SPK_P2WPKH),
                           0);
-  wally_psbt_set_input_utxo(psbt, 1, forged);
+  set_unchecked_utxo(psbt, 1, forged);
   wally_tx_free(forged);
   if (!err && (gate_run(psbt, &c, &r) != PSBT_GATE_INVALID_AMOUNT ||
                r.amounts.first_invalid != 1))
