@@ -3,6 +3,7 @@
 #include "bip138_backup.h"
 #include "bip32_path.h"
 #include "descriptor_checksum.h"
+#include "descriptor_type.h"
 #include "descriptor_validator.h"
 #include "key.h"
 #include "psbt_internal.h"
@@ -239,21 +240,20 @@ void registry_init(bool is_testnet) {
 
 registry_wrapper_t
 registry_descriptor_wrapper(const struct wally_descriptor *desc) {
-  char *canon = NULL;
-  registry_wrapper_t wrapper = REGISTRY_WRAP_NONE;
-  if (desc &&
-      wally_descriptor_canonicalize(desc, WALLY_MS_CANONICAL_NO_CHECKSUM,
-                                    &canon) == WALLY_OK &&
-      canon) {
-    if (strncmp(canon, "sh(wsh(", 7) == 0)
-      wrapper = REGISTRY_WRAP_SH_WSH;
-    else if (strncmp(canon, "wsh(", 4) == 0)
-      wrapper = REGISTRY_WRAP_WSH;
-    else if (strncmp(canon, "sh(", 3) == 0)
-      wrapper = REGISTRY_WRAP_SH;
+  descriptor_type_t type = DESCRIPTOR_TYPE_OTHER;
+  if (!descriptor_type_get(desc, &type))
+    return REGISTRY_WRAP_NONE;
+  switch (type) {
+  case DESCRIPTOR_TYPE_SH_WSH:
+    return REGISTRY_WRAP_SH_WSH;
+  case DESCRIPTOR_TYPE_WSH:
+    return REGISTRY_WRAP_WSH;
+  case DESCRIPTOR_TYPE_SH:
+  case DESCRIPTOR_TYPE_SH_WPKH:
+    return REGISTRY_WRAP_SH;
+  default:
+    return REGISTRY_WRAP_NONE;
   }
-  wally_free_string(canon);
-  return wrapper;
 }
 
 uint32_t registry_wrapper_depth(registry_wrapper_t wrapper) {

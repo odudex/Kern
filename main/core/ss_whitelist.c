@@ -1,4 +1,5 @@
 #include "ss_whitelist.h"
+#include "descriptor_type.h"
 #include "key.h"
 #include "miniscript_policy.h"
 #include <stdio.h>
@@ -7,7 +8,7 @@
 #include <wally_bip32.h>
 #include <wally_core.h>
 #include <wally_crypto.h>
-#include <wally_descriptor.h> /* wally_descriptor_canonicalize, wally_descriptor_get_key_origin_path_str */
+#include <wally_descriptor.h> /* wally_descriptor_get_key_origin_path_str */
 
 bool ss_keypath_parse(const unsigned char *keypath_after_fp,
                       size_t keypath_len_after_fp, ss_keypath_t *out) {
@@ -236,20 +237,9 @@ void ss_chain_close(ss_chain_t *c) {
 
 psb_result_t
 purpose_script_binding_check_soft(const struct wally_descriptor *desc) {
-  /* Step 1: Identify outer script type via canonical string */
-  char *canon = NULL;
-  if (wally_descriptor_canonicalize(desc, WALLY_MS_CANONICAL_NO_CHECKSUM,
-                                    &canon) != WALLY_OK)
+  descriptor_type_t type = DESCRIPTOR_TYPE_OTHER;
+  if (!descriptor_type_get(desc, &type))
     return PSB_NA;
-
-  bool is_pkh = (strncmp(canon, "pkh(", 4) == 0);
-  bool is_sh_wpkh = (strncmp(canon, "sh(wpkh(", 8) == 0);
-  bool is_wpkh = (strncmp(canon, "wpkh(", 5) == 0);
-  bool is_tr = (strncmp(canon, "tr(", 3) == 0);
-  bool is_wsh = (strncmp(canon, "wsh(", 4) == 0);
-  bool is_sh_wsh = (strncmp(canon, "sh(wsh(", 7) == 0);
-
-  wally_free_string(canon);
 
   /* The purpose↔script convention applies to single-sig and plain multisig.
    * A miniscript or taproot script-path policy binds the script to the policy
@@ -278,15 +268,17 @@ purpose_script_binding_check_soft(const struct wally_descriptor *desc) {
   /* Step 3: Apply purpose ↔ outer-script convention table */
   switch (purpose) {
   case 44:
-    return is_pkh ? PSB_OK : PSB_WARN;
+    return type == DESCRIPTOR_TYPE_PKH ? PSB_OK : PSB_WARN;
   case 48:
-    return (is_wsh || is_sh_wsh) ? PSB_OK : PSB_WARN;
+    return (type == DESCRIPTOR_TYPE_WSH || type == DESCRIPTOR_TYPE_SH_WSH)
+               ? PSB_OK
+               : PSB_WARN;
   case 49:
-    return is_sh_wpkh ? PSB_OK : PSB_WARN;
+    return type == DESCRIPTOR_TYPE_SH_WPKH ? PSB_OK : PSB_WARN;
   case 84:
-    return is_wpkh ? PSB_OK : PSB_WARN;
+    return type == DESCRIPTOR_TYPE_WPKH ? PSB_OK : PSB_WARN;
   case 86:
-    return is_tr ? PSB_OK : PSB_WARN;
+    return type == DESCRIPTOR_TYPE_TR ? PSB_OK : PSB_WARN;
   default:
     return PSB_NA;
   }

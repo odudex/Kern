@@ -15,6 +15,7 @@
 
 #include "bip32_path.h"
 #include "descriptor_checksum.h"
+#include "descriptor_type.h"
 #include "miniscript_policy.h"
 #include "psbt_internal.h"
 #include "registry.h"
@@ -175,23 +176,15 @@ static bool descriptor_has_private_key(const struct wally_descriptor *desc) {
 // sortedmulti(), pk() and other descriptors without an address.
 static descriptor_validation_result_t
 check_top_level(const struct wally_descriptor *desc) {
-  static const char *const supported[] = {"pkh(", "wpkh(", "sh(", "wsh(",
-                                          "tr("};
-  char *canon = NULL;
-  if (wally_descriptor_canonicalize(desc, WALLY_MS_CANONICAL_NO_CHECKSUM,
-                                    &canon) != WALLY_OK ||
-      !canon)
+  descriptor_type_t type = DESCRIPTOR_TYPE_OTHER;
+  if (!descriptor_type_get(desc, &type))
     return VALIDATION_INTERNAL_ERROR;
-  bool known = false;
-  for (size_t i = 0; i < sizeof(supported) / sizeof(supported[0]); i++)
-    if (strncmp(canon, supported[i], strlen(supported[i])) == 0)
-      known = true;
   bool miniscript_wrapper =
-      strncmp(canon, "wsh(", 4) == 0 || strncmp(canon, "tr(", 3) == 0;
-  wally_free_string(canon);
+      type == DESCRIPTOR_TYPE_WSH || type == DESCRIPTOR_TYPE_TR;
   if (miniscript_policy_is_miniscript(desc) && !miniscript_wrapper)
     return VALIDATION_UNSUPPORTED_MINISCRIPT;
-  return known ? VALIDATION_SUCCESS : VALIDATION_UNSUPPORTED_TOP_LEVEL;
+  return type != DESCRIPTOR_TYPE_OTHER ? VALIDATION_SUCCESS
+                                       : VALIDATION_UNSUPPORTED_TOP_LEVEL;
 }
 
 // Signing regenerates sh()/wsh() inner scripts into PSBT_MAX_INNER_SCRIPT_LEN
@@ -340,30 +333,9 @@ classify_tr_keypath(struct wally_descriptor *descriptor, int our_key_index) {
 }
 
 // Outer script as the canonical form names it, NULL for anything else.
-static const char *descriptor_script_type(struct wally_descriptor *descriptor) {
-  static const struct {
-    const char *prefix;
-    const char *name;
-  } types[] = {
-      {"sh(wpkh(", "sh(wpkh)"},
-      {"sh(wsh(", "sh(wsh)"},
-      {"sh(", "sh"},
-      {"wpkh(", "wpkh"},
-      {"wsh(", "wsh"},
-      {"pkh(", "pkh"},
-      {"tr(", "tr"},
-  };
-  char *canon = NULL;
-  if (wally_descriptor_canonicalize(descriptor, WALLY_MS_CANONICAL_NO_CHECKSUM,
-                                    &canon) != WALLY_OK ||
-      !canon)
-    return NULL;
-  const char *name = NULL;
-  for (size_t i = 0; i < sizeof(types) / sizeof(types[0]) && !name; i++)
-    if (strncmp(canon, types[i].prefix, strlen(types[i].prefix)) == 0)
-      name = types[i].name;
-  wally_free_string(canon);
-  return name;
+static const char *descriptor_script_type(const struct wally_descriptor *desc) {
+  descriptor_type_t type = DESCRIPTOR_TYPE_OTHER;
+  return descriptor_type_get(desc, &type) ? descriptor_type_name(type) : NULL;
 }
 
 bool descriptor_info_extract(struct wally_descriptor *descriptor,
