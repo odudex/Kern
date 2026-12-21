@@ -331,7 +331,8 @@ static void info_confirm_respond(lv_event_t *e, bool confirmed) {
   if (!ctx)
     return;
   void (*proceed)(bool, void *) = ctx->proceed;
-  ui_delete_obj(&ctx->root);
+  // Not ui_delete_obj(): deleting root frees ctx (info_confirm_deleted).
+  lv_obj_del(ctx->root);
   if (proceed)
     proceed(confirmed, NULL);
 }
