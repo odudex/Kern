@@ -21,68 +21,75 @@ bool bip39_filter_init(void) {
   return bip39_get_wordlist(NULL, &wordlist) == WALLY_OK;
 }
 
-uint32_t bip39_filter_get_valid_letters(const char *prefix, int prefix_len) {
+static const char *word_at(const char *const *words, size_t index) {
+  return words ? words[index] : bip39_get_word_by_index(wordlist, index);
+}
+
+static uint32_t valid_letters_in(const char *const *words, size_t word_count,
+                                 const char *prefix, int prefix_len) {
+  size_t len = 0;
+  if (prefix && prefix_len > 0) {
+    while (len < (size_t)prefix_len && prefix[len] != '\0')
+      len++;
+  }
+
   uint32_t mask = 0;
-  if (!wordlist)
-    return 0xFFFFFFFF;
-
-  for (int letter = 0; letter < 26; letter++) {
-    char test_prefix[BIP39_MAX_PREFIX_LEN + 2];
-    int test_len = prefix_len + 1;
-
-    if (prefix && prefix_len > 0) {
-      int copy_len =
-          prefix_len < BIP39_MAX_PREFIX_LEN ? prefix_len : BIP39_MAX_PREFIX_LEN;
-      memcpy(test_prefix, prefix, copy_len);
-      test_prefix[copy_len] = 'a' + letter;
-      test_prefix[copy_len + 1] = '\0';
-    } else {
-      test_prefix[0] = 'a' + letter;
-      test_prefix[1] = '\0';
-      test_len = 1;
-    }
-
-    for (size_t i = 0; i < BIP39_WORDLIST_SIZE; i++) {
-      const char *word = bip39_get_word_by_index(wordlist, i);
-      if (word && strncmp(word, test_prefix, test_len) == 0) {
-        mask |= (1u << letter);
-        break;
-      }
-    }
+  for (size_t i = 0; i < word_count; i++) {
+    const char *word = word_at(words, i);
+    if (!word || (len > 0 && strncmp(word, prefix, len) != 0))
+      continue;
+    char next = word[len];
+    if (next >= 'a' && next <= 'z')
+      mask |= 1u << (next - 'a');
   }
   return mask;
 }
 
-int bip39_filter_by_prefix(const char *prefix, int prefix_len,
-                           const char **out_words, int max_words) {
+static int filter_prefix_in(const char *const *words, size_t word_count,
+                            const char *prefix, int prefix_len,
+                            const char **out_words, int max_words) {
   int count = 0;
-  if (!wordlist || !out_words || max_words <= 0)
-    return 0;
-  if (!prefix || prefix_len <= 0)
-    return 0;
-
-  for (size_t i = 0; i < BIP39_WORDLIST_SIZE && count < max_words; i++) {
-    const char *word = bip39_get_word_by_index(wordlist, i);
-    if (word && strncmp(word, prefix, prefix_len) == 0) {
+  bool has_prefix = prefix && prefix_len > 0;
+  for (size_t i = 0; i < word_count && count < max_words; i++) {
+    const char *word = word_at(words, i);
+    if (word && (!has_prefix || strncmp(word, prefix, (size_t)prefix_len) == 0))
       out_words[count++] = word;
-    }
   }
   return count;
 }
 
-int bip39_filter_count_matches(const char *prefix, int prefix_len) {
-  int count = 0;
-  if (!wordlist)
-    return 0;
+static int count_matches_in(const char *const *words, size_t word_count,
+                            const char *prefix, int prefix_len) {
   if (!prefix || prefix_len <= 0)
-    return BIP39_WORDLIST_SIZE;
+    return (int)word_count;
 
-  for (size_t i = 0; i < BIP39_WORDLIST_SIZE; i++) {
-    const char *word = bip39_get_word_by_index(wordlist, i);
-    if (word && strncmp(word, prefix, prefix_len) == 0)
+  int count = 0;
+  for (size_t i = 0; i < word_count; i++) {
+    const char *word = word_at(words, i);
+    if (word && strncmp(word, prefix, (size_t)prefix_len) == 0)
       count++;
   }
   return count;
+}
+
+uint32_t bip39_filter_get_valid_letters(const char *prefix, int prefix_len) {
+  if (!wordlist)
+    return 0xFFFFFFFF;
+  return valid_letters_in(NULL, BIP39_WORDLIST_SIZE, prefix, prefix_len);
+}
+
+int bip39_filter_by_prefix(const char *prefix, int prefix_len,
+                           const char **out_words, int max_words) {
+  if (!wordlist || !out_words || max_words <= 0 || !prefix || prefix_len <= 0)
+    return 0;
+  return filter_prefix_in(NULL, BIP39_WORDLIST_SIZE, prefix, prefix_len,
+                          out_words, max_words);
+}
+
+int bip39_filter_count_matches(const char *prefix, int prefix_len) {
+  if (!wordlist)
+    return 0;
+  return count_matches_in(NULL, BIP39_WORDLIST_SIZE, prefix, prefix_len);
 }
 
 int bip39_filter_get_word_index(const char *word) {
@@ -203,36 +210,11 @@ bip39_filter_get_valid_letters_for_last_word(const char entered_words[24][16],
   if (!wordlist)
     return 0xFFFFFFFF;
 
-  if (ensure_last_word_cache(entered_words, word_count) == 0)
+  int total = ensure_last_word_cache(entered_words, word_count);
+  if (total == 0)
     return 0;
-
-  uint32_t mask = 0;
-  for (int letter = 0; letter < 26; letter++) {
-    char test_prefix[BIP39_MAX_PREFIX_LEN + 2];
-    int test_len;
-
-    if (prefix && prefix_len > 0) {
-      int copy_len =
-          prefix_len < BIP39_MAX_PREFIX_LEN ? prefix_len : BIP39_MAX_PREFIX_LEN;
-      memcpy(test_prefix, prefix, copy_len);
-      test_prefix[copy_len] = 'a' + letter;
-      test_prefix[copy_len + 1] = '\0';
-      test_len = prefix_len + 1;
-    } else {
-      test_prefix[0] = 'a' + letter;
-      test_prefix[1] = '\0';
-      test_len = 1;
-    }
-
-    for (int i = 0; i < valid_last_words_count; i++) {
-      if (strncmp(valid_last_words_cache[i], test_prefix, test_len) == 0) {
-        mask |= (1u << letter);
-        break;
-      }
-    }
-  }
-
-  return mask;
+  return valid_letters_in(valid_last_words_cache, (size_t)total, prefix,
+                          prefix_len);
 }
 
 int bip39_filter_last_word_by_prefix(const char entered_words[24][16],
@@ -242,24 +224,11 @@ int bip39_filter_last_word_by_prefix(const char entered_words[24][16],
   if (!wordlist || !out_words || max_words <= 0)
     return 0;
 
-  if (ensure_last_word_cache(entered_words, word_count) == 0)
+  int total = ensure_last_word_cache(entered_words, word_count);
+  if (total == 0)
     return 0;
-
-  if (!prefix || prefix_len <= 0) {
-    int count =
-        valid_last_words_count < max_words ? valid_last_words_count : max_words;
-    for (int i = 0; i < count; i++)
-      out_words[i] = valid_last_words_cache[i];
-    return count;
-  }
-
-  int count = 0;
-  for (int i = 0; i < valid_last_words_count && count < max_words; i++) {
-    if (strncmp(valid_last_words_cache[i], prefix, prefix_len) == 0)
-      out_words[count++] = valid_last_words_cache[i];
-  }
-
-  return count;
+  return filter_prefix_in(valid_last_words_cache, (size_t)total, prefix,
+                          prefix_len, out_words, max_words);
 }
 
 int bip39_filter_count_last_word_matches(const char entered_words[24][16],
@@ -269,15 +238,8 @@ int bip39_filter_count_last_word_matches(const char entered_words[24][16],
     return 0;
 
   int total = ensure_last_word_cache(entered_words, word_count);
-  if (!prefix || prefix_len <= 0)
-    return total;
-
-  int count = 0;
-  for (int i = 0; i < total; i++) {
-    if (strncmp(valid_last_words_cache[i], prefix, prefix_len) == 0)
-      count++;
-  }
-  return count;
+  return count_matches_in(valid_last_words_cache, (size_t)total, prefix,
+                          prefix_len);
 }
 
 bool bip39_filter_complete_last_word(char entered_words[24][16],
