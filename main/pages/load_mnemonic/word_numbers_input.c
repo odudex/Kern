@@ -103,11 +103,6 @@ static void open_word_keypad(uint16_t initial) {
   ui_numeric_keypad_open(&keypad, &config);
 }
 
-static void word_count_back_cb(void) {
-  if (return_callback)
-    return_callback();
-}
-
 static void word_count_selected_cb(int word_count) {
   target_word_count = (size_t)word_count;
   current_word_index = 0;
@@ -147,7 +142,7 @@ void word_numbers_input_page_create(lv_obj_t *parent, void (*return_cb)(void),
   if (!create_page(parent, return_cb, success_cb, NULL, NULL))
     return;
 
-  ui_word_count_selector_create(word_numbers_screen, word_count_back_cb,
+  ui_word_count_selector_create(word_numbers_screen, return_callback,
                                 word_count_selected_cb);
 }
 
@@ -166,7 +161,7 @@ void word_numbers_input_page_create_for_selection(
   if (word_count > 0) {
     word_count_selected_cb(word_count);
   } else {
-    ui_word_count_selector_create(word_numbers_screen, word_count_back_cb,
+    ui_word_count_selector_create(word_numbers_screen, return_callback,
                                   word_count_selected_cb);
   }
 }

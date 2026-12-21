@@ -6,7 +6,6 @@
 #include "../../../ui/dialog.h"
 #include "../../../ui/menu.h"
 #include "../../../ui/nav.h"
-#include "../../../ui/theme_widgets.h"
 #include "../../../utils/session_cleanup.h"
 #include "../../store_mnemonic.h"
 #include "mnemonic_qr.h"
@@ -17,8 +16,6 @@
 
 static struct {
   ui_menu_t *menu;
-  lv_obj_t *screen;
-  void (*return_callback)(void);
 } s;
 
 /* --- Child page adapters --- */
@@ -62,20 +59,12 @@ static void menu_save_sd_cb(void) {
   ui_nav_push(&store_mnemonic_ops, (void *)(uintptr_t)STORAGE_SD);
 }
 
-static void back_cb(void) {
-  if (s.return_callback)
-    s.return_callback();
-}
-
 void backup_menu_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
   session_cleanup_register(backup_menu_page_destroy);
   if (!parent)
     return;
 
-  s.return_callback = return_cb;
-  s.screen = theme_create_page_container(parent);
-
-  s.menu = ui_menu_create(s.screen, "Back Up", back_cb);
+  s.menu = ui_menu_create(parent, "Back Up", return_cb);
   if (!s.menu)
     return;
 
@@ -87,20 +76,13 @@ void backup_menu_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
                               menu_save_sd_cb);
 }
 
-void backup_menu_page_show(void) {
-  ui_show(s.screen);
-  ui_menu_show(s.menu);
-}
+void backup_menu_page_show(void) { ui_menu_show(s.menu); }
 
-void backup_menu_page_hide(void) {
-  ui_hide(s.screen);
-  ui_menu_hide(s.menu);
-}
+void backup_menu_page_hide(void) { ui_menu_hide(s.menu); }
 
 void backup_menu_page_destroy(void) {
   session_cleanup_unregister(backup_menu_page_destroy);
   if (s.menu)
     ui_menu_destroy(s.menu);
-  ui_delete_obj(&s.screen);
   memset(&s, 0, sizeof(s));
 }

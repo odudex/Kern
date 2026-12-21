@@ -7,7 +7,6 @@
 #include "../../ui/assets/icons.h"
 #include "../../ui/dialog.h"
 #include "../../ui/menu.h"
-#include "../../ui/theme_widgets.h"
 #include "../../utils/secure_mem.h"
 #include "../../utils/session_cleanup.h"
 #include "../home/home.h"
@@ -23,9 +22,7 @@
 #include <stdlib.h>
 
 static ui_menu_t *load_menu = NULL;
-static lv_obj_t *load_menu_screen = NULL;
 static ui_menu_t *manual_method_menu = NULL;
-static lv_obj_t *manual_method_screen = NULL;
 static void (*return_callback)(void) = NULL;
 static load_menu_select_cb_t select_callback = NULL;
 static int required_word_count = 0;
@@ -151,7 +148,6 @@ static void destroy_manual_method_menu(void) {
     ui_menu_destroy(manual_method_menu);
     manual_method_menu = NULL;
   }
-  ui_delete_obj(&manual_method_screen);
 }
 
 static void success_from_manual_input_cb(void) {
@@ -213,17 +209,10 @@ static void manual_method_back_cb(void) {
 }
 
 static void show_manual_method_menu(void) {
-  if (!manual_method_screen) {
-    manual_method_screen = theme_create_page_container(lv_screen_active());
-    if (!manual_method_screen) {
-      load_menu_page_show();
-      return;
-    }
-    manual_method_menu = ui_menu_create(manual_method_screen, "Manual Input",
+  if (!manual_method_menu) {
+    manual_method_menu = ui_menu_create(lv_screen_active(), "Manual Input",
                                         manual_method_back_cb);
     if (!manual_method_menu) {
-      lv_obj_del(manual_method_screen);
-      manual_method_screen = NULL;
       load_menu_page_show();
       return;
     }
@@ -312,10 +301,8 @@ static void create_load_menu(lv_obj_t *parent, void (*return_cb)(void),
   select_callback = select_cb;
   required_word_count = word_count;
   action_label = label;
-  load_menu_screen = theme_create_page_container(parent);
 
-  load_menu = ui_menu_create(load_menu_screen, title ? title : "Load Mnemonic",
-                             back_cb);
+  load_menu = ui_menu_create(parent, title ? title : "Load Mnemonic", back_cb);
   if (!load_menu)
     return;
 
@@ -357,7 +344,6 @@ void load_menu_page_destroy(void) {
     ui_menu_destroy(load_menu);
     load_menu = NULL;
   }
-  ui_delete_obj(&load_menu_screen);
   return_callback = NULL;
   select_callback = NULL;
   required_word_count = 0;

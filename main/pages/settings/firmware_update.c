@@ -25,7 +25,6 @@
 
 #define UPDATE_TASK_STACK_SIZE 12288
 
-static void (*return_callback)(void) = NULL;
 static lv_obj_t *verify_dialog = NULL;
 static lv_obj_t *install_screen = NULL;
 static lv_obj_t *install_bar = NULL;
@@ -191,16 +190,10 @@ static void file_selected_cb(const char *full_path, const char *dir,
   start_task(verify_task, "fw_verify");
 }
 
-static void browser_return_cb(void) {
-  if (return_callback)
-    return_callback();
-}
-
 // ── Public lifecycle ──
 
 void firmware_update_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
   session_cleanup_register(firmware_update_page_destroy);
-  return_callback = return_cb;
   verify_dialog = NULL;
   install_screen = NULL;
   install_bar = NULL;
@@ -211,7 +204,7 @@ void firmware_update_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
   sd_file_browser_config_t cfg = {
       .title = "Firmware Update",
       .on_file_selected = file_selected_cb,
-      .return_cb = browser_return_cb,
+      .return_cb = return_cb,
       .max_file_size = 0x600000, /* OTA slot size */
   };
   sd_file_browser_create(parent, &cfg);
@@ -230,5 +223,4 @@ void firmware_update_page_destroy(void) {
   ui_delete_obj(&verify_dialog);
   destroy_install_screen();
   sd_file_browser_destroy();
-  return_callback = NULL;
 }
