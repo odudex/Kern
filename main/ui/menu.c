@@ -40,7 +40,6 @@ struct ui_menu_t {
   lv_obj_t *title_label;
   lv_obj_t *list;
   ui_menu_entry_view_t views[UI_MENU_MAX_ENTRIES];
-  lv_obj_t *back_btn;
   ui_menu_callback_t back_callback;
 };
 
@@ -331,11 +330,14 @@ ui_menu_t *ui_menu_create(lv_obj_t *parent, const char *title,
   menu->back_callback = back_cb;
 
   if (back_cb) {
-    menu->back_btn = ui_create_back_button(parent, NULL);
-    if (menu->back_btn) {
-      lv_obj_remove_event_cb(menu->back_btn, NULL);
-      lv_obj_add_event_cb(menu->back_btn, menu_back_button_event_cb,
-                          LV_EVENT_CLICKED, menu);
+    // Parent inside menu->container (ignoring flex layout) so hiding or
+    // deleting the menu hides/deletes its back button atomically.
+    lv_obj_t *back_btn = ui_create_back_button(menu->container, NULL);
+    if (back_btn) {
+      lv_obj_add_flag(back_btn, LV_OBJ_FLAG_IGNORE_LAYOUT);
+      lv_obj_remove_event_cb(back_btn, NULL);
+      lv_obj_add_event_cb(back_btn, menu_back_button_event_cb, LV_EVENT_CLICKED,
+                          menu);
     }
   }
 
@@ -537,7 +539,6 @@ void ui_menu_hide(ui_menu_t *menu) {
 void ui_menu_destroy(ui_menu_t *menu) {
   if (!menu)
     return;
-  ui_delete_obj(&menu->back_btn);
   ui_delete_obj(&menu->container);
   free(menu);
 }

@@ -29,6 +29,7 @@
 #include "ui/dialog.h"
 #include "ui/display_cleanup.h"
 #include "ui/input_helpers.h"
+#include "ui/menu.h"
 #include "ui/nav.h"
 #include "ui/theme_widgets.h"
 #include "ui/word_grid.h"
@@ -356,6 +357,28 @@ int main(void) {
   lv_timer_handler();
   assert(!key_is_loaded());
   assert_no_copies();
+
+  /* ui_menu hides and deletes its back button atomically with its container. */
+  uint32_t base_children = lv_obj_get_child_count(lv_screen_active());
+  ui_menu_t *menu =
+      ui_menu_create(lv_screen_active(), "Menu", unexpected_callback);
+  assert(menu);
+  assert(lv_obj_get_child_count(lv_screen_active()) == base_children + 1);
+  ui_menu_add_entry(menu, "Entry", unexpected_callback);
+  ui_menu_show(menu);
+  lv_obj_update_layout(lv_screen_active());
+  lv_point_t back_pt = {
+      theme_small_padding() + theme_corner_button_width() / 2,
+      theme_small_padding() + theme_corner_button_height() / 2,
+  };
+  assert(lv_indev_search_obj(lv_screen_active(), &back_pt) !=
+         lv_screen_active());
+  ui_menu_hide(menu);
+  lv_obj_update_layout(lv_screen_active());
+  assert(lv_indev_search_obj(lv_screen_active(), &back_pt) ==
+         lv_screen_active());
+  ui_menu_destroy(menu);
+  assert(lv_obj_get_child_count(lv_screen_active()) == base_children);
 
   /* Word grid wipes its temporary mnemonic copy before returning. */
   lv_obj_t *grid =
