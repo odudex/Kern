@@ -6,13 +6,13 @@
 #include "../../ui/numeric_keypad.h"
 #include "../../ui/qr_widget.h"
 #include "../../ui/theme_widgets.h"
+#include "../../ui/word_grid.h"
 #include "../../ui/word_selector.h"
 #include "../../utils/secure_mem.h"
 #include "../../utils/session_cleanup.h"
 #include "../shared/key_confirmation.h"
 #include "../shared/qr_viewer.h"
 #include "kern_wally.h"
-#include "secure_memory.h"
 #include <lvgl.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -79,59 +79,6 @@ static bool derive_base64_password(void) {
                                        sizeof(derived_password));
 }
 
-static void append_words_to_buffer(char *out, size_t out_len, char **words,
-                                   int start, int end) {
-  size_t offset = 0;
-  out[0] = '\0';
-
-  for (int i = start; i < end; i++) {
-    int written = snprintf(out + offset, out_len - offset, "%s%d. %s",
-                           i > start ? "\n" : "", i + 1, words[i]);
-    if (written < 0 || offset + (size_t)written >= out_len)
-      break;
-    offset += (size_t)written;
-  }
-}
-
-static void create_word_labels(lv_obj_t *parent) {
-  const size_t mnemonic_copy_size = strlen(child_mnemonic) + 1;
-  char *mnemonic_copy = kern_secret_strdup(child_mnemonic);
-  char *words[24] = {0};
-  int word_count = 0;
-  char word_list[512];
-
-  if (!mnemonic_copy) {
-    dialog_show_error_timeout("Not enough internal RAM for mnemonic", NULL, 0);
-    return;
-  }
-
-  char *token = strtok(mnemonic_copy, " ");
-  while (token && word_count < 24) {
-    words[word_count++] = token;
-    token = strtok(NULL, " ");
-  }
-
-  if (word_count == 12) {
-    append_words_to_buffer(word_list, sizeof(word_list), words, 0, 12);
-    lv_obj_t *label = theme_create_label(parent, word_list, false);
-    lv_obj_set_style_text_font(label, theme_font_medium(), 0);
-    lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_LEFT, 0);
-  } else if (word_count == 24) {
-    append_words_to_buffer(word_list, sizeof(word_list), words, 0, 12);
-    lv_obj_t *left = theme_create_label(parent, word_list, false);
-    lv_obj_set_style_text_font(left, theme_font_medium(), 0);
-    lv_obj_set_style_text_align(left, LV_TEXT_ALIGN_LEFT, 0);
-
-    append_words_to_buffer(word_list, sizeof(word_list), words, 12, 24);
-    lv_obj_t *right = theme_create_label(parent, word_list, false);
-    lv_obj_set_style_text_font(right, theme_font_medium(), 0);
-    lv_obj_set_style_text_align(right, LV_TEXT_ALIGN_LEFT, 0);
-  }
-
-  secure_memzero(word_list, sizeof(word_list));
-  SECURE_FREE_BUFFER(mnemonic_copy, mnemonic_copy_size);
-}
-
 static void result_back_btn_cb(lv_event_t *e) {
   (void)e;
   clear_derived_secrets();
@@ -175,57 +122,32 @@ static void load_btn_cb(lv_event_t *e) {
   key_confirmation_show_replace_dialog(child_fp, replace_confirm_cb, NULL);
 }
 
-static void create_result_header(const char *title_text,
-                                 const char *accent_text) {
-  int32_t reserved = 2 * theme_small_padding() + theme_corner_button_width();
-  result_header = theme_create_flex_row(bip85_screen);
-  lv_obj_set_size(result_header, LV_HOR_RES - 2 * reserved,
-                  theme_corner_button_height());
-  lv_obj_set_flex_flow(result_header, LV_FLEX_FLOW_ROW_WRAP);
-  lv_obj_set_flex_align(result_header, LV_FLEX_ALIGN_CENTER,
-                        LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_column(result_header, 8, 0);
-  lv_obj_set_style_pad_row(result_header, 0, 0);
-  lv_obj_align(result_header, LV_ALIGN_TOP_MID, 0, theme_small_padding());
-
-  lv_obj_t *title = theme_create_label(result_header, title_text, true);
-  lv_obj_set_style_text_font(title, theme_font_small(), 0);
-
-  if (accent_text && accent_text[0]) {
-    lv_obj_t *accent = theme_create_label(result_header, accent_text, false);
-    lv_obj_set_style_text_font(accent, theme_font_small(), 0);
-    lv_obj_set_style_text_color(accent, highlight_color(), 0);
-  }
-}
-
 static void create_mnemonic_result_ui(void) {
   char fingerprint_hex[9];
-  char fingerprint_text[32];
+  const char *fingerprint_text =
+      key_mnemonic_fingerprint_hex(child_mnemonic, fingerprint_hex)
+          ? fingerprint_hex
+          : "unknown";
 
   cleanup_flow_ui();
   ui_show(bip85_screen);
 
-  if (key_mnemonic_fingerprint_hex(child_mnemonic, fingerprint_hex)) {
-    snprintf(fingerprint_text, sizeof(fingerprint_text), "%s", fingerprint_hex);
-  } else {
-    snprintf(fingerprint_text, sizeof(fingerprint_text), "unknown");
-  }
-
-  create_result_header("BIP85>BIP39", fingerprint_text);
-
+  result_header =
+      theme_create_accent_header(bip85_screen, "BIP85>BIP39", fingerprint_text);
   flow_back_btn = ui_create_back_button(bip85_screen, result_back_btn_cb);
 
-  result_content = lv_obj_create(bip85_screen);
-  lv_obj_set_size(result_content, LV_PCT(92), LV_SIZE_CONTENT);
-  lv_obj_align(result_content, LV_ALIGN_CENTER, 0, 0);
-  theme_apply_transparent_container(result_content);
-  lv_obj_clear_flag(result_content, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_flex_flow(result_content, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(result_content, LV_FLEX_ALIGN_SPACE_EVENLY,
-                        LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_column(result_content, theme_default_padding(), 0);
+  int32_t top_band = theme_corner_button_height() + 2 * theme_small_padding();
+  int32_t bottom_band = theme_min_touch_size() + theme_default_padding();
+  int32_t avail_h = theme_screen_height() - top_band - bottom_band;
 
-  create_word_labels(result_content);
+  result_content =
+      ui_word_grid_create_from_mnemonic(bip85_screen, child_mnemonic, avail_h);
+  if (!result_content) {
+    dialog_show_error_timeout("Not enough internal RAM for mnemonic", NULL, 0);
+    return;
+  }
+  lv_obj_set_size(result_content, LV_PCT(96), avail_h);
+  lv_obj_align(result_content, LV_ALIGN_TOP_MID, 0, top_band);
 
   int32_t pad = theme_default_padding();
   load_btn = theme_create_button(bip85_screen, "Load", true);
@@ -248,7 +170,8 @@ static void create_password_result_ui(void) {
 
   snprintf(meta_text, sizeof(meta_text), "#%u (%u chars)",
            (unsigned)selected_child_index, (unsigned)selected_pwd_len);
-  create_result_header("BIP85>PWD", meta_text);
+  result_header =
+      theme_create_accent_header(bip85_screen, "BIP85>PWD", meta_text);
 
   flow_back_btn = ui_create_back_button(bip85_screen, result_back_btn_cb);
 
@@ -384,15 +307,10 @@ static void on_word_count_selected(int word_count) {
   open_index_keypad();
 }
 
-static void word_count_back_cb(void) {
-  if (return_callback)
-    return_callback();
-}
-
 static void create_word_count_menu(void) {
   cleanup_flow_ui();
   ui_show(bip85_screen);
-  ui_word_count_selector_create(bip85_screen, word_count_back_cb,
+  ui_word_count_selector_create(bip85_screen, return_callback,
                                 on_word_count_selected);
 }
 

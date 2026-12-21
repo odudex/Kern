@@ -5,11 +5,11 @@
 #include "../../ui/input_helpers.h"
 #include "../../ui/theme.h"
 #include "../../ui/theme_widgets.h"
+#include "../../ui/word_grid.h"
 #include "../../utils/secure_mem.h"
 #include "../../utils/session_cleanup.h"
 #include "../load_mnemonic/load_menu.h"
 #include "../shared/key_confirmation.h"
-#include "secure_memory.h"
 #include <lvgl.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -66,75 +66,7 @@ static const char *xor_error_message(key_xor_status_t status) {
   }
 }
 
-static lv_obj_t *create_word_column(lv_obj_t *parent) {
-  lv_obj_t *col = theme_create_flex_column(parent);
-  lv_obj_set_flex_align(col, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
-                        LV_FLEX_ALIGN_START);
-  lv_obj_set_style_pad_row(col, 6, 0);
-  return col;
-}
-
-static void add_word_row(lv_obj_t *col, size_t index, const char *word,
-                         int32_t num_width) {
-  lv_obj_t *row = theme_create_flex_row(col);
-  lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                        LV_FLEX_ALIGN_START);
-  lv_obj_set_style_pad_column(row, 6, 0);
-
-  char num_buf[12];
-  snprintf(num_buf, sizeof(num_buf), "%u.", (unsigned)(index + 1));
-
-  lv_obj_t *num = theme_create_label(row, num_buf, false);
-  lv_obj_set_style_text_font(num, theme_font_medium(), 0);
-  lv_obj_set_style_text_color(num, secondary_color(), 0);
-  lv_label_set_long_mode(num, LV_LABEL_LONG_CLIP);
-  lv_obj_set_width(num, num_width);
-  lv_obj_set_style_text_align(num, LV_TEXT_ALIGN_RIGHT, 0);
-
-  lv_obj_t *label = theme_create_label(row, word, false);
-  lv_obj_set_style_text_font(label, theme_font_medium(), 0);
-  lv_obj_set_style_text_color(label, primary_color(), 0);
-}
-
-static void create_word_columns(lv_obj_t *parent, int32_t avail_h,
-                                char *mnemonic_copy) {
-  char *words[24] = {0};
-  size_t word_count = 0;
-
-  char *token = strtok(mnemonic_copy, " ");
-  while (token && word_count < 24) {
-    words[word_count++] = token;
-    token = strtok(NULL, " ");
-  }
-
-  int32_t num_width = 0;
-  for (size_t i = 0; i < word_count; i++) {
-    char buf[12];
-    snprintf(buf, sizeof(buf), "%u.", (unsigned)(i + 1));
-    lv_point_t sz;
-    lv_text_get_size(&sz, buf, theme_font_medium(), 0, 0, LV_COORD_MAX,
-                     LV_TEXT_FLAG_NONE);
-    if (sz.x > num_width)
-      num_width = sz.x;
-  }
-
-  size_t columns = (word_count > 12) ? 2 : 1;
-  if (theme_is_landscape()) {
-    int32_t row_h = lv_font_get_line_height(theme_font_medium()) + 6;
-    size_t max_rows = (avail_h > row_h) ? (size_t)(avail_h / row_h) : 1;
-    while ((word_count + columns - 1) / columns > max_rows &&
-           columns < word_count)
-      columns++;
-  }
-  size_t per_col = (word_count + columns - 1) / columns;
-
-  lv_obj_t *col = NULL;
-  for (size_t i = 0; i < word_count; i++) {
-    if (i % per_col == 0)
-      col = create_word_column(parent);
-    add_word_row(col, i, words[i], num_width);
-  }
-}
+static void create_summary_ui(void);
 
 static void result_back_btn_cb(lv_event_t *e) {
   (void)e;
@@ -177,61 +109,29 @@ static void load_btn_cb(lv_event_t *e) {
                                        replace_confirm_cb, NULL);
 }
 
-static void create_result_header(const char *fingerprint_text) {
-  int32_t reserved = 2 * theme_small_padding() + theme_corner_button_width();
-  lv_obj_t *header = theme_create_flex_row(s.screen);
-  lv_obj_set_size(header, LV_HOR_RES - 2 * reserved,
-                  theme_corner_button_height());
-  lv_obj_set_flex_flow(header, LV_FLEX_FLOW_ROW_WRAP);
-  lv_obj_set_flex_align(header, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
-                        LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_column(header, 8, 0);
-  lv_obj_set_style_pad_row(header, 0, 0);
-  lv_obj_align(header, LV_ALIGN_TOP_MID, 0, theme_small_padding());
-
-  lv_obj_t *title = theme_create_label(header, "Mnemonic XOR", true);
-  lv_obj_set_style_text_font(title, theme_font_small(), 0);
-
-  if (fingerprint_text && fingerprint_text[0]) {
-    lv_obj_t *accent = theme_create_label(header, fingerprint_text, false);
-    lv_obj_set_style_text_font(accent, theme_font_small(), 0);
-    lv_obj_set_style_text_color(accent, highlight_color(), 0);
-  }
-}
-
 static void create_result_ui(void) {
   const char *fingerprint_text = s.result_fp[0] ? s.result_fp : "unknown";
-  const size_t mnemonic_copy_size = strlen(s.xored_mnemonic) + 1;
-  char *mnemonic_copy = kern_secret_strdup(s.xored_mnemonic);
-
-  if (!mnemonic_copy) {
-    s.state = XOR_STATE_SUMMARY;
-    dialog_show_error_timeout("Not enough internal RAM for mnemonic", NULL, 0);
-    return;
-  }
 
   cleanup_screen_content();
   s.state = XOR_STATE_RESULT;
   ui_show(s.screen);
 
-  create_result_header(fingerprint_text);
+  theme_create_accent_header(s.screen, "Mnemonic XOR", fingerprint_text);
   ui_create_back_button(s.screen, result_back_btn_cb);
 
   int32_t top_band = theme_corner_button_height() + 2 * theme_small_padding();
   int32_t bottom_band = theme_min_touch_size() + theme_default_padding();
   int32_t avail_h = theme_screen_height() - top_band - bottom_band;
 
-  lv_obj_t *result_content = lv_obj_create(s.screen);
+  lv_obj_t *result_content =
+      ui_word_grid_create_from_mnemonic(s.screen, s.xored_mnemonic, avail_h);
+  if (!result_content) {
+    create_summary_ui();
+    dialog_show_error_timeout("Not enough internal RAM for mnemonic", NULL, 0);
+    return;
+  }
   lv_obj_set_size(result_content, LV_PCT(96), avail_h);
   lv_obj_align(result_content, LV_ALIGN_TOP_MID, 0, top_band);
-  theme_apply_transparent_container(result_content);
-  lv_obj_clear_flag(result_content, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_flex_flow(result_content, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(result_content, LV_FLEX_ALIGN_SPACE_EVENLY,
-                        LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-
-  create_word_columns(result_content, avail_h, mnemonic_copy);
-  SECURE_FREE_BUFFER(mnemonic_copy, mnemonic_copy_size);
 
   int32_t pad = theme_default_padding();
   lv_obj_t *load_btn = theme_create_button(s.screen, "Load", true);
@@ -355,11 +255,6 @@ static bool on_second_mnemonic_selected(const char *second_mnemonic,
   return true;
 }
 
-static void picker_return_cb(void) {
-  if (s.return_callback)
-    s.return_callback();
-}
-
 void mnemonic_xor_page_create(lv_obj_t *parent, void (*return_cb)(void),
                               void (*success_cb)(void)) {
   session_cleanup_register(mnemonic_xor_page_destroy);
@@ -395,7 +290,7 @@ void mnemonic_xor_page_create(lv_obj_t *parent, void (*return_cb)(void),
   }
 
   s.state = XOR_STATE_PICKING;
-  load_menu_page_create_picker(lv_screen_active(), picker_return_cb,
+  load_menu_page_create_picker(lv_screen_active(), s.return_callback,
                                "Load 2nd Mnemonic", (int)word_count, "XOR",
                                on_second_mnemonic_selected);
 }

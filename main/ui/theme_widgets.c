@@ -350,6 +350,34 @@ lv_obj_t *theme_create_page_title(lv_obj_t *parent, const char *text) {
   return label;
 }
 
+lv_obj_t *theme_create_accent_header(lv_obj_t *parent, const char *title_text,
+                                     const char *accent_text) {
+  if (!parent)
+    return NULL;
+
+  int32_t reserved = 2 * theme_small_padding() + theme_corner_button_width();
+  lv_obj_t *header = theme_create_flex_row(parent);
+  lv_obj_set_size(header, LV_HOR_RES - 2 * reserved,
+                  theme_corner_button_height());
+  lv_obj_set_flex_flow(header, LV_FLEX_FLOW_ROW_WRAP);
+  lv_obj_set_flex_align(header, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                        LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(header, 8, 0);
+  lv_obj_set_style_pad_row(header, 0, 0);
+  lv_obj_align(header, LV_ALIGN_TOP_MID, 0, theme_small_padding());
+
+  lv_obj_t *title =
+      theme_create_label(header, title_text ? title_text : "", true);
+  lv_obj_set_style_text_font(title, theme_font_small(), 0);
+
+  if (accent_text && accent_text[0]) {
+    lv_obj_t *accent = theme_create_label(header, accent_text, false);
+    lv_obj_set_style_text_font(accent, theme_font_small(), 0);
+    lv_obj_set_style_text_color(accent, highlight_color(), 0);
+  }
+  return header;
+}
+
 lv_obj_t *theme_create_progress_bar(lv_obj_t *parent, lv_obj_t *anchor,
                                     int32_t current, int32_t total) {
   LV_ASSERT_NULL(anchor);
