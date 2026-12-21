@@ -15,6 +15,7 @@
 #include "pages/home/mnemonic_xor.h"
 #include "pages/home/backup/mnemonic_qr.h"
 #include "pages/login/login.h"
+#include "pages/shared/descriptor_loader.h"
 #include "pages/shared/kef_encrypt_page.h"
 #include "pages/shared/kef_decrypt_page.h"
 #include "pages/shared/key_confirmation.h"
@@ -378,6 +379,12 @@ int main(void) {
   assert(lv_indev_search_obj(lv_screen_active(), &back_pt) ==
          lv_screen_active());
   ui_menu_destroy(menu);
+  assert(lv_obj_get_child_count(lv_screen_active()) == base_children);
+
+  /* A lock with the Descriptor Loaded menu up tears the menu down. */
+  descriptor_loader_show_loaded_menu("id", unexpected_callback);
+  assert(lv_obj_get_child_count(lv_screen_active()) == base_children + 1);
+  session_cleanup_run();
   assert(lv_obj_get_child_count(lv_screen_active()) == base_children);
 
   /* Word grid wipes its temporary mnemonic copy before returning. */
