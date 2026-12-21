@@ -37,7 +37,6 @@ static struct {
   /* Main screen and menu */
   lv_obj_t *manager_screen;
   ui_menu_t *main_menu;
-  void (*return_callback)(void);
 
   /* QR export child view */
   lv_obj_t *qr_export_screen;
@@ -78,7 +77,6 @@ bool descriptor_manager_was_changed(void) {
 }
 
 /* Forward declarations */
-static void build_main_menu(void);
 static void refresh_menu_visibility(void);
 
 /* ---------- QR state cleanup ---------- */
@@ -430,11 +428,6 @@ static void show_save_type_menu(storage_location_t loc) {
 
 /* ---------- Main menu ---------- */
 
-static void main_menu_back_cb(void) {
-  if (s.return_callback)
-    s.return_callback();
-}
-
 static void registered_desc_return_cb(void) {
   registered_descriptors_page_destroy();
   descriptor_manager_page_show();
@@ -483,14 +476,14 @@ static void registered_desc_cb(void) {
   registered_descriptors_page_show();
 }
 
-static void build_main_menu(void) {
+static void build_main_menu(void (*return_cb)(void)) {
   if (s.main_menu) {
     ui_menu_destroy(s.main_menu);
     s.main_menu = NULL;
   }
 
   s.main_menu =
-      ui_menu_create(s.manager_screen, "Descriptor Manager", main_menu_back_cb);
+      ui_menu_create(s.manager_screen, "Descriptor Manager", return_cb);
   if (!s.main_menu)
     return;
 
@@ -535,7 +528,6 @@ void descriptor_manager_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
     return;
 
   memset(&s, 0, sizeof(s));
-  s.return_callback = return_cb;
   s.current_format = FORMAT_PLAINTEXT_DESC;
   s.idx_registered = -1;
   s.idx_load = -1;
@@ -543,7 +535,7 @@ void descriptor_manager_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
 
   s.manager_screen = theme_create_page_container(parent);
 
-  build_main_menu();
+  build_main_menu(return_cb);
 }
 
 void descriptor_manager_page_show(void) {

@@ -244,11 +244,6 @@ static void show_action_menu(void) {
   ui_menu_show(action_menu);
 }
 
-static void rd_back_cb(void) {
-  if (return_callback)
-    return_callback();
-}
-
 static void build_rd_menu(void) {
   ui_delete_obj(&detail_screen);
   if (action_menu) {
@@ -259,7 +254,7 @@ static void build_rd_menu(void) {
     ui_menu_destroy(rd_menu);
     rd_menu = NULL;
   }
-  rd_menu = ui_menu_create(rd_screen, "Session Descriptors", rd_back_cb);
+  rd_menu = ui_menu_create(rd_screen, "Session Descriptors", return_callback);
   if (!rd_menu)
     return;
 

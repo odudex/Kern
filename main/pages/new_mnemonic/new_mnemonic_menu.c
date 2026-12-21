@@ -4,7 +4,6 @@
 #include "../../ui/assets/icons.h"
 #include "../../ui/dialog.h"
 #include "../../ui/menu.h"
-#include "../../ui/theme_widgets.h"
 #include "../../utils/secure_mem.h"
 #include "../../utils/session_cleanup.h"
 #include "../home/home.h"
@@ -18,7 +17,6 @@
 #include <string.h>
 
 static ui_menu_t *new_mnemonic_menu = NULL;
-static lv_obj_t *new_mnemonic_menu_screen = NULL;
 static void (*return_callback)(void) = NULL;
 
 static void from_dice_rolls_cb(void);
@@ -135,10 +133,7 @@ void new_mnemonic_menu_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
 
   return_callback = return_cb;
 
-  new_mnemonic_menu_screen = theme_create_page_container(parent);
-
-  new_mnemonic_menu =
-      ui_menu_create(new_mnemonic_menu_screen, "New Mnemonic", back_cb);
+  new_mnemonic_menu = ui_menu_create(parent, "New Mnemonic", back_cb);
   if (!new_mnemonic_menu)
     return;
 
@@ -161,6 +156,5 @@ void new_mnemonic_menu_page_destroy(void) {
     ui_menu_destroy(new_mnemonic_menu);
     new_mnemonic_menu = NULL;
   }
-  ui_delete_obj(&new_mnemonic_menu_screen);
   return_callback = NULL;
 }
