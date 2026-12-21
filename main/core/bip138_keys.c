@@ -1,8 +1,6 @@
 #include "bip138_keys.h"
 #include "bip32_path.h"
 #include "wallet.h"
-#include <ctype.h>
-#include <stdlib.h>
 #include <string.h>
 #include <wally_bip32.h>
 #include <wally_core.h>
@@ -54,42 +52,19 @@ bool bip138_key_from_expression(const char *expr, uint8_t xonly_out[32]) {
   return xpub_to_xonly(xpub, xonly_out);
 }
 
-static bool parse_origin(const char *str, bip138_key_origin *origin) {
-  origin->depth = 0;
-  if (!str || !*str)
-    return true;
-  if (str[0] == 'm') {
-    if (str[1] != '/')
-      return false;
-    str += 2;
-  }
-  while (*str) {
-    if (!isdigit((unsigned char)*str) || origin->depth == BIP138_KEYS_MAX_DEPTH)
-      return false;
-    char *end = NULL;
-    unsigned long value = strtoul(str, &end, 10);
-    if (value >= BIP32_PATH_HARDENED)
-      return false;
-    if (*end == '\'' || *end == 'h') {
-      value |= BIP32_PATH_HARDENED;
-      end++;
-    }
-    origin->child[origin->depth++] = (uint32_t)value;
-    if (*end == '/')
-      end++;
-    else if (*end != '\0')
-      return false;
-    str = end;
-  }
-  return true;
-}
-
 static bool key_origin(const struct wally_descriptor *desc, size_t index,
                        bip138_key_origin *origin) {
   char *str = NULL;
+  origin->depth = 0;
   if (wally_descriptor_get_key_origin_path_str(desc, index, &str) != WALLY_OK)
     return false;
-  bool ok = parse_origin(str, origin);
+  bool ok = true;
+  if (str && str[0]) {
+    size_t depth = 0;
+    ok = bip32_path_parse(str, origin->child, &depth, BIP138_KEYS_MAX_DEPTH);
+    if (ok)
+      origin->depth = (uint8_t)depth;
+  }
   wally_free_string(str);
   return ok;
 }
