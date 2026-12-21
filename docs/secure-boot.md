@@ -308,7 +308,7 @@ Signing a bootloader with all three keys means taking keys 1 and 2 out of cold s
 
 | Variant | Boards |
 |---------|--------|
-| `v1-qio` | wave_4b, wave_5, wave_43, wave_7b, crowpanel, p4_pico |
+| `v1-qio` | wave_4b, wave_5, wave_43, wave_7b, crowpanel, p4_pico, guition_43 |
 | `v1-dio` | wave_35 |
 | `v3-qio` | the `_v3` builds of the `v1-qio` boards |
 | `v3-dio` | wave_35_v3 |

@@ -22,7 +22,7 @@ The bootloader does not depend on the display or camera, so boards share it. The
 
 | Variant | Chip revision | Flash mode | Boards |
 |---------|---------------|------------|--------|
-| `v1-qio` | v0.x / v1.x | QIO | wave_4b, wave_5, wave_43, wave_7b, crowpanel, p4_pico |
+| `v1-qio` | v0.x / v1.x | QIO | wave_4b, wave_5, wave_43, wave_7b, crowpanel, p4_pico, guition_43 |
 | `v1-dio` | v0.x / v1.x | DIO | wave_35 |
 | `v3-qio` | v3.x | QIO | the `_v3` builds of the `v1-qio` boards |
 | `v3-dio` | v3.x | DIO | wave_35_v3 |
