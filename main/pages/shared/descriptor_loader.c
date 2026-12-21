@@ -215,18 +215,6 @@ static ui_menu_t *loaded_menu = NULL;
 static void (*loaded_done_cb)(void) = NULL;
 static char loaded_session_id[REGISTRY_ID_MAX_LEN];
 
-static void loaded_finish(void) {
-  void (*done)(void) = loaded_done_cb;
-  loaded_done_cb = NULL;
-  if (done)
-    done();
-}
-
-static void loaded_finish_dialog_cb(void *user_data) {
-  (void)user_data;
-  loaded_finish();
-}
-
 static void loaded_destroy_menu(void) {
   if (loaded_menu) {
     ui_menu_destroy(loaded_menu);
@@ -234,8 +222,22 @@ static void loaded_destroy_menu(void) {
   }
 }
 
-static void loaded_session_only_cb(void) {
+// A lock's lv_obj_clean() would otherwise delete the menu under loaded_menu.
+static void loaded_cleanup(void) {
+  session_cleanup_unregister(loaded_cleanup);
   loaded_destroy_menu();
+  loaded_done_cb = NULL;
+}
+
+static void loaded_finish(void) {
+  void (*done)(void) = loaded_done_cb;
+  loaded_cleanup();
+  if (done)
+    done();
+}
+
+static void loaded_finish_dialog_cb(void *user_data) {
+  (void)user_data;
   loaded_finish();
 }
 
@@ -284,14 +286,14 @@ void descriptor_loader_show_loaded_menu(const char *session_id,
     return;
   }
   snprintf(loaded_session_id, sizeof(loaded_session_id), "%s", session_id);
-  loaded_menu = ui_menu_create(lv_screen_active(), "Descriptor Loaded",
-                               loaded_session_only_cb);
+  loaded_menu =
+      ui_menu_create(lv_screen_active(), "Descriptor Loaded", loaded_finish);
   if (!loaded_menu) {
     loaded_finish();
     return;
   }
-  ui_menu_add_entry(loaded_menu, "Keep for this session only",
-                    loaded_session_only_cb);
+  session_cleanup_register(loaded_cleanup);
+  ui_menu_add_entry(loaded_menu, "Keep for this session only", loaded_finish);
   ui_menu_add_entry_with_icon(loaded_menu, LV_SYMBOL_DRIVE, "Register",
                               loaded_register);
   ui_menu_show(loaded_menu);
