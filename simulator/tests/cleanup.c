@@ -31,6 +31,7 @@
 #include "ui/input_helpers.h"
 #include "ui/nav.h"
 #include "ui/theme_widgets.h"
+#include "ui/word_grid.h"
 #include "ui/session.h"
 #include "utils/session_cleanup.h"
 #include "utils/worker_task.h"
@@ -355,6 +356,13 @@ int main(void) {
   lv_timer_handler();
   assert(!key_is_loaded());
   assert_no_copies();
+
+  /* Word grid wipes its temporary mnemonic copy before returning. */
+  lv_obj_t *grid =
+      ui_word_grid_create_from_mnemonic(lv_screen_active(), mnemonic, 600);
+  assert(grid);
+  assert_no_copies();
+  lv_obj_delete(grid);
 
   memset(buffers[0], 0xa5, buffer_size);
   memset(buffers[1], 0xa5, buffer_size);

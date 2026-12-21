@@ -30,6 +30,10 @@ lv_obj_t *theme_create_button(lv_obj_t *parent, const char *text,
 lv_obj_t *theme_create_label(lv_obj_t *parent, const char *text,
                              bool is_secondary);
 lv_obj_t *theme_create_page_title(lv_obj_t *parent, const char *text);
+// Two-part top header centered within the corner-button band: muted title
+// followed by an optional highlighted accent label (e.g. fingerprint or index).
+lv_obj_t *theme_create_accent_header(lv_obj_t *parent, const char *title_text,
+                                     const char *accent_text);
 // Slim step indicator for multi-screen flows (e.g. PIN setup). Aligns
 // directly below `anchor` (typically the page title). `anchor` must be
 // non-NULL (asserted); returns NULL if `parent` is NULL or `total` <= 0.
