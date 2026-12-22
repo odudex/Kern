@@ -145,7 +145,7 @@ typedef void (*validation_id_loc_cb)(void (*proceed)(const char *id,
                                      void *user_data);
 
 // Validate a descriptor against the loaded key and load it into the session
-// registry. Runs the checks of descriptor_validate_keyed, then rejects a
+// registry. Runs the checks of descriptor_validate_keyed_parsed, then rejects a
 // session duplicate. On purpose/script binding mismatch, uses confirm_cb to
 // prompt the user (NULL = auto-decline). Then uses info_confirm_cb to show
 // descriptor info (NULL = auto-confirm). Calls callback with the result (async
@@ -194,11 +194,9 @@ void descriptor_validate_and_load_watch_only(
  * The first such key, which registry_add_parsed() records as the registry's
  * own key, must be an xpub 1 to MAX_KEYPATH_ORIGIN_DEPTH steps deep
  * (VALIDATION_UNSUPPORTED_KEY_ORIGIN otherwise). Requires a loaded key. On
- * success *key_index_out (optional) receives that first key's index. */
-KERN_WARN_UNUSED_RESULT descriptor_validation_result_t
-descriptor_validate_keyed(const char *descriptor_str, int *key_index_out);
-/* Same, handing the parsed descriptor over on success (free with
- * wally_descriptor_free, or pass it to registry_add_parsed). */
+ * success *key_index_out (optional) receives that first key's index and
+ * *descriptor_out the parsed descriptor (free with wally_descriptor_free, or
+ * pass it to registry_add_parsed). */
 KERN_WARN_UNUSED_RESULT descriptor_validation_result_t
 descriptor_validate_keyed_parsed(const char *descriptor_str,
                                  struct wally_descriptor **descriptor_out,

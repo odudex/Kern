@@ -353,7 +353,9 @@ static void test_static_gates(void) {
   const char *upper =
       descf("wpkh([" FP "/84H/0H/0H]%s/0/*)", xpub_at("m/84'/0'/0'"));
   check("uppercase H hardened marker rejected",
-        run(upper) == VALIDATION_INVALID_HARDENED_NOTATION);
+        run(upper) == VALIDATION_INVALID_HARDENED_NOTATION &&
+            descriptor_validate_keyed(upper, NULL) ==
+                VALIDATION_INVALID_HARDENED_NOTATION);
   check("hardened notation rejection is synchronous and silent",
         done_calls == 1 && info_calls == 0);
 

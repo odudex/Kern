@@ -802,15 +802,6 @@ validation_begin(const char *descriptor_str, validation_complete_cb callback,
 }
 
 descriptor_validation_result_t
-descriptor_validate_keyed(const char *descriptor_str, int *key_index_out) {
-  struct wally_descriptor *descriptor = NULL;
-  descriptor_validation_result_t result = descriptor_validate_keyed_parsed(
-      descriptor_str, &descriptor, key_index_out);
-  wally_descriptor_free(descriptor);
-  return result;
-}
-
-descriptor_validation_result_t
 descriptor_validate_keyed_parsed(const char *descriptor_str,
                                  struct wally_descriptor **descriptor_out,
                                  int *key_index_out) {

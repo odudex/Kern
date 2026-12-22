@@ -1,5 +1,5 @@
-/* Stand-in for descriptor_validate_keyed() in tests that link registry.c but
- * not the validator: every descriptor that parses counts as validated, with
+/* Stand-in for descriptor_validate_keyed_parsed() in tests that link registry.c
+ * but not the validator: every descriptor that parses counts as validated, with
  * its first key carrying the wallet's fingerprint as our key. */
 
 #include "core/descriptor_validator.h"
@@ -36,13 +36,4 @@ descriptor_validate_keyed_parsed(const char *descriptor_str,
   }
   wally_descriptor_free(desc);
   return VALIDATION_FINGERPRINT_NOT_FOUND;
-}
-
-descriptor_validation_result_t
-descriptor_validate_keyed(const char *descriptor_str, int *key_index_out) {
-  struct wally_descriptor *desc = NULL;
-  descriptor_validation_result_t r =
-      descriptor_validate_keyed_parsed(descriptor_str, &desc, key_index_out);
-  wally_descriptor_free(desc);
-  return r;
 }

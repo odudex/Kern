@@ -4,6 +4,7 @@
 #include "core/key.h"
 #include "core/registry.h"
 #include "core/storage.h"
+#include "core/test/descriptor_helpers.h"
 #include "core/wallet.h"
 #include "esp_lvgl_port.h"
 #include "pages/scan/scan.h"
