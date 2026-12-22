@@ -97,6 +97,7 @@ void psbt_review_free_owners(psbt_owners_t *owners) {
     return;
   free(owners->inputs);
   free(owners->outputs);
+  free(owners->values);
   memset(owners, 0, sizeof(*owners));
 }
 
@@ -112,7 +113,8 @@ bool psbt_review_classify_owners(const struct wally_psbt *psbt, bool is_testnet,
 
   out->inputs = calloc(out->num_inputs, sizeof(*out->inputs));
   out->outputs = calloc(out->num_outputs, sizeof(*out->outputs));
-  if (!out->inputs || !out->outputs) {
+  out->values = calloc(out->num_inputs, sizeof(*out->values));
+  if (!out->inputs || !out->outputs || !out->values) {
     psbt_review_free_owners(out);
     return false;
   }
@@ -121,6 +123,7 @@ bool psbt_review_classify_owners(const struct wally_psbt *psbt, bool is_testnet,
     out->inputs[i] = psbt_classify_input(psbt, i, is_testnet);
   for (size_t i = 0; i < out->num_outputs; i++)
     out->outputs[i] = psbt_classify_output(psbt, i, is_testnet);
+  psbt_audit_input_amounts(psbt, &out->amounts, out->values);
   return true;
 }
 
@@ -153,15 +156,11 @@ bool psbt_review_collect(const struct wally_psbt *psbt, bool is_testnet,
   if (!out->inputs || !out->outputs)
     goto fail;
 
-  uint64_t *values = calloc(out->num_inputs, sizeof(*values));
-  if (!values)
-    goto fail;
-  psbt_audit_input_values(psbt, &out->amount_audit, values);
-
+  out->amount_audit = owners->amounts;
   for (size_t i = 0; i < out->num_inputs; i++) {
     psbt_review_input_t *in = &out->inputs[i];
     in->index = i;
-    in->value = values[i];
+    in->value = owners->values[i];
     out->total_input += in->value;
 
     const input_ownership_t own = owners->inputs[i];
@@ -189,8 +188,6 @@ bool psbt_review_collect(const struct wally_psbt *psbt, bool is_testnet,
       }
     }
   }
-
-  free(values);
 
   bool *signing = calloc(out->num_inputs, sizeof(*signing));
   if (!signing)

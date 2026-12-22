@@ -77,7 +77,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
 
   psbt_amount_audit_t audit;
   psbt_sighash_audit_t sighash;
-  psbt_audit_input_amounts(psbt, &audit);
+  psbt_audit_input_amounts(psbt, &audit, NULL);
   psbt_audit_sighash(psbt, &sighash);
   sink += psbt_detect_network(psbt);
 

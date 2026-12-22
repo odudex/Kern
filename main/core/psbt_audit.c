@@ -75,12 +75,7 @@ psbt_input_amount_t psbt_get_input_amount(const struct wally_psbt *psbt,
 }
 
 void psbt_audit_input_amounts(const struct wally_psbt *psbt,
-                              psbt_amount_audit_t *out) {
-  psbt_audit_input_values(psbt, out, NULL);
-}
-
-void psbt_audit_input_values(const struct wally_psbt *psbt,
-                             psbt_amount_audit_t *out, uint64_t *values) {
+                              psbt_amount_audit_t *out, uint64_t *values) {
   if (!out)
     return;
 

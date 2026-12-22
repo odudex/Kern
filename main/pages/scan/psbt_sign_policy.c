@@ -106,8 +106,7 @@ static scan_psbt_failure_t refusal_of(psbt_gate_t gate) {
 }
 
 bool psbt_sign_policy_allows_review(struct wally_psbt *psbt,
-                                    const input_ownership_t *inputs,
-                                    const output_ownership_t *outputs,
+                                    const psbt_owners_t *owners,
                                     dialog_callback_t dismissed_cb,
                                     void (*load_descriptor_cb)(void),
                                     scan_psbt_failure_t *refusal_out) {
@@ -117,7 +116,7 @@ bool psbt_sign_policy_allows_review(struct wally_psbt *psbt,
       .partial = settings_get_partial_signing(),
   };
   psbt_gate_report_t report;
-  psbt_gate_t gate = psbt_gate_check(psbt, inputs, outputs, &settings, &report);
+  psbt_gate_t gate = psbt_gate_check(psbt, owners, &settings, &report);
   *refusal_out = refusal_of(gate);
 
   char body[384];

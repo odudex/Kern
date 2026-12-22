@@ -71,11 +71,10 @@ void scan_psbt_resume_review(bool offer_descriptor) {
                    0);
     return;
   }
-  if (psbt_sign_policy_allows_review(scan_ctx.psbt, owners.inputs,
-                                     owners.outputs, policy_reject_dismissed_cb,
-                                     offer_descriptor ? psbt_offer_descriptor_cb
-                                                      : NULL,
-                                     &policy_refusal) &&
+  if (psbt_sign_policy_allows_review(
+          scan_ctx.psbt, &owners, policy_reject_dismissed_cb,
+          offer_descriptor ? psbt_offer_descriptor_cb : NULL,
+          &policy_refusal) &&
       !create_psbt_info_display(&owners))
     scan_psbt_fail(SCAN_PSBT_INVALID, "Invalid PSBT data", scan_ctx.return_cb,
                    0);

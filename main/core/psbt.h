@@ -135,13 +135,10 @@ typedef struct {
 psbt_input_amount_t psbt_get_input_amount(const struct wally_psbt *psbt,
                                           size_t index);
 
-// Same, across every input.
+// Same, across every input. Each one's resolved value goes to values[i] when
+// `values` is not NULL. Hashes every previous transaction.
 void psbt_audit_input_amounts(const struct wally_psbt *psbt,
-                              psbt_amount_audit_t *out);
-// Same, also writing each input's resolved value to values[i] (one per
-// input).
-void psbt_audit_input_values(const struct wally_psbt *psbt,
-                             psbt_amount_audit_t *out, uint64_t *values);
+                              psbt_amount_audit_t *out, uint64_t *values);
 
 // True when every input's amount is backed by its previous transaction, i.e.
 // the displayed fee is arithmetic on verified numbers.
