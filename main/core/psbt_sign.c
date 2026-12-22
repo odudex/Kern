@@ -15,7 +15,7 @@ static const char *TAG = "PSBT";
 
 /* Every place libwally can park a signature for one input: the ECDSA map, the
  * taproot key-path field, and the taproot script-path leaf map. Counted before
- * and after each signing call so `signed_ok` reflects signatures that actually
+ * and after an input is signed so `signed_ok` reflects signatures that actually
  * landed, not calls that merely returned WALLY_OK. */
 static bool tap_key_sig_present(const struct wally_psbt *psbt, size_t i) {
   size_t n = 0;
@@ -36,94 +36,30 @@ static size_t input_signature_count(const struct wally_psbt *psbt, size_t i) {
   return count;
 }
 
-/* How one input classified, whether the policy refused it, and -- for a
- * refused input -- the signature state to hand back exactly as it arrived.
- *
- * wally_psbt_sign() walks every input in the PSBT and signs any whose keypath
- * map names the public key it was handed, so classifying an input per-loop
- * does not by itself decide what gets signed. An input we refused -- including
- * one classified EXTERNAL because its fingerprint is wrong -- still picks up a
- * signature if it lists a key used elsewhere in the same transaction. Signing
- * a whole PSBT cannot enforce a per-input gate, so snapshot before and restore
- * after. */
+/* wally_psbt_sign_bip32() signs every input whose key origins name the key it
+ * is handed, whatever the policy said about that input. It finds an input's
+ * keys only through the two maps below, so every input's are held here while
+ * signing and put back for one input at a time, in its own turn. */
 typedef struct {
   input_ownership_t owner;
-  bool denied;    /* policy refused this input */
-  bool tracked;   /* a snapshot was taken (denied and it names some key) */
-  bool attempted; /* policy cleared it and a signing key was derived */
-  /* Signature count before the pass began. One wally_psbt_sign() call signs
-   * every input naming the key it was given, so an input can already be
-   * signed by the time its own turn comes round -- two inputs on one address
-   * are the common case. Only a baseline taken before any signing can tell
-   * "already signed by us" from "never signed". */
-  size_t sig_baseline;
-  size_t sig_count;
-  struct wally_map signatures;
-  struct wally_map leaf_signatures;
-  struct wally_map fields;
-  /* Every key this input was signed with, for the completeness check. */
-  unsigned char signing_pubkeys[REGISTRY_MAX_OWN_KEYS][EC_PUBLIC_KEY_LEN];
-  size_t num_signing_pubkeys;
+  bool denied; /* policy refused this input */
+  /* Refused, yet it lists a key another input is signed with. */
+  bool lists_signing_key;
+  struct wally_map keypaths;
+  struct wally_map leaf_paths;
 } input_plan_t;
 
-/* Safe on an untouched plan, and safe twice, so every exit can run it over
- * the whole array without tracking how far the classify loop got. */
-static void release_input_state(input_plan_t *plan) {
-  wally_map_clear(&plan->signatures);
-  wally_map_clear(&plan->leaf_signatures);
-  wally_map_clear(&plan->fields);
-  plan->tracked = false;
+static void swap_maps(struct wally_map *a, struct wally_map *b) {
+  struct wally_map tmp = *a;
+  *a = *b;
+  *b = tmp;
 }
 
-static bool capture_input_state(const struct wally_psbt *psbt, size_t i,
-                                input_plan_t *plan) {
-  const struct wally_psbt_input *inp = &psbt->inputs[i];
-
-  /* With no derivation info there is no public key for libwally to match on,
-   * so the input cannot pick up a signature and needs no snapshot. */
-  if (!inp->keypaths.num_items && !inp->taproot_leaf_paths.num_items)
-    return true;
-
-  if (wally_map_assign(&plan->signatures, &inp->signatures) != WALLY_OK ||
-      wally_map_assign(&plan->leaf_signatures, &inp->taproot_leaf_signatures) !=
-          WALLY_OK ||
-      wally_map_assign(&plan->fields, &inp->psbt_fields) != WALLY_OK) {
-    release_input_state(plan);
-    return false;
-  }
-
-  plan->sig_count = input_signature_count(psbt, i);
-  plan->tracked = true;
-  return true;
-}
-
-/* Puts the snapshot back by exchanging the maps, which allocates nothing: a
- * copy back could fail for want of memory and leave our signature in place.
- * The snapshot was copied without the live map's verifier, so it takes it. */
-static void swap_back(struct wally_map *live, struct wally_map *saved) {
-  saved->verify_fn = live->verify_fn;
-  struct wally_map tmp = *live;
-  *live = *saved;
-  *saved = tmp;
-}
-
-static void restore_input_state(struct wally_psbt *psbt, size_t i,
-                                input_plan_t *plan,
-                                psbt_sign_result_t *result) {
-  if (!plan->tracked)
-    return;
-
-  if (input_signature_count(psbt, i) != plan->sig_count) {
-    ESP_LOGW(TAG, "Discarding signature added to policy-denied input %zu", i);
-    if (result)
-      result->blocked++;
-  }
-
-  struct wally_psbt_input *inp = &psbt->inputs[i];
-  swap_back(&inp->signatures, &plan->signatures);
-  swap_back(&inp->taproot_leaf_signatures, &plan->leaf_signatures);
-  swap_back(&inp->psbt_fields, &plan->fields);
-  release_input_state(plan); /* frees what signing added */
+/* Exchanges an input's key origins with the plan's. Allocates nothing, so it
+ * cannot fail. */
+static void swap_key_origins(struct wally_psbt_input *inp, input_plan_t *plan) {
+  swap_maps(&inp->keypaths, &plan->keypaths);
+  swap_maps(&inp->taproot_leaf_paths, &plan->leaf_paths);
 }
 
 typedef struct {
@@ -185,6 +121,28 @@ static bool map_has_key(const struct wally_map *map, const unsigned char *key,
   return wally_map_find(map, key, key_len, &idx) == WALLY_OK && idx != 0;
 }
 
+/* As libwally looks for a signing key: compressed, x-only or uncompressed. */
+static bool map_lists_key(const struct wally_map *map,
+                          const struct ext_key *key) {
+  size_t idx = 0;
+  return wally_map_find_bip32_public_key_from(map, 0, key, &idx) == WALLY_OK &&
+         idx != 0;
+}
+
+/* Marks the refused inputs that list `key`, about to sign another one. With no
+ * utxo an input could not be signed by anyone, so it is left out. */
+static void mark_refused_listing(const struct wally_psbt *psbt,
+                                 input_plan_t *plan,
+                                 const struct ext_key *key) {
+  for (size_t i = 0; i < psbt->num_inputs; i++) {
+    const struct wally_psbt_input *inp = &psbt->inputs[i];
+    if (plan[i].denied && (inp->witness_utxo || inp->utxo) &&
+        (map_lists_key(&plan[i].keypaths, key) ||
+         map_lists_key(&plan[i].leaf_paths, key)))
+      plan[i].lists_signing_key = true;
+  }
+}
+
 static bool leaf_signed_by(const struct wally_psbt_input *inp,
                            const unsigned char *xonly) {
   const struct wally_map *sigs = &inp->taproot_leaf_signatures;
@@ -199,7 +157,8 @@ static bool leaf_signed_by(const struct wally_psbt_input *inp,
  * it now has a signature there. A listed key left unsigned means part of the
  * policy, a second multipath group say, could not be signed. */
 static bool input_signed_by_listed_keys(const struct wally_psbt *psbt, size_t i,
-                                        const input_plan_t *plan) {
+                                        struct ext_key *const *keys,
+                                        size_t num_keys) {
   const struct wally_psbt_input *inp = &psbt->inputs[i];
   unsigned char internal[EC_XONLY_PUBLIC_KEY_LEN];
   size_t internal_len = 0;
@@ -207,8 +166,10 @@ static bool input_signed_by_listed_keys(const struct wally_psbt *psbt, size_t i,
       wally_psbt_get_input_taproot_internal_key(
           psbt, i, internal, sizeof(internal), &internal_len) == WALLY_OK &&
       internal_len == sizeof(internal);
-  for (size_t k = 0; k < plan->num_signing_pubkeys; k++) {
-    const unsigned char *pub = plan->signing_pubkeys[k];
+  for (size_t k = 0; k < num_keys; k++) {
+    if (!keys[k])
+      continue;
+    const unsigned char *pub = keys[k]->pub_key;
     const unsigned char *xonly = pub + 1;
     if (map_has_key(&inp->keypaths, pub, EC_PUBLIC_KEY_LEN) &&
         !map_has_key(&inp->signatures, pub, EC_PUBLIC_KEY_LEN))
@@ -288,53 +249,46 @@ size_t psbt_sign(struct wally_psbt *psbt, bool is_testnet,
   }
 
   size_t signatures_added = 0;
-
-  /* Classify everything up front, then freeze the inputs we will not sign.
-   * Bailing on a snapshot failure rather than signing unprotected. */
   bool signable_any = false;
   for (size_t i = 0; i < num_inputs; i++) {
     plan[i].owner = psbt_classify_input(psbt, i, is_testnet);
-    if (input_is_signable(psbt, i, plan[i].owner.ownership, policy)) {
-      signable_any = true;
-      plan[i].sig_baseline = input_signature_count(psbt, i);
-      continue;
-    }
-    plan[i].denied = true;
-    if (!capture_input_state(psbt, i, &plan[i])) {
-      ESP_LOGE(TAG, "Failed to snapshot denied input %zu; refusing to sign", i);
-      goto cleanup;
-    }
+    plan[i].denied =
+        !input_is_signable(psbt, i, plan[i].owner.ownership, policy);
+    signable_any = signable_any || !plan[i].denied;
   }
 
   if (!signable_any)
     goto cleanup;
 
+  for (size_t i = 0; i < num_inputs; i++)
+    swap_key_origins(&psbt->inputs[i], &plan[i]);
+
   /* Cache shared sighash midstates so per-input signing is O(n), not O(n^2). */
   wally_psbt_signing_cache_enable(psbt, 0);
 
   for (size_t i = 0; i < num_inputs; i++) {
-    input_ownership_t ownership = plan[i].owner;
-
     if (plan[i].denied)
       continue;
 
     signing_path_t paths[REGISTRY_MAX_OWN_KEYS];
-    size_t num_paths = input_signing_paths(&ownership, paths);
+    size_t num_paths = input_signing_paths(&plan[i].owner, paths);
     if (!num_paths)
       ESP_LOGE(TAG, "Invalid signing path for input %zu", i);
 
     struct ext_key *keys[REGISTRY_MAX_OWN_KEYS] = {0};
+    bool attempted = false;
     for (size_t p = 0; p < num_paths; p++) {
       if (!key_get_derived_key_components(paths[p].path, paths[p].len,
                                           &keys[p])) {
         ESP_LOGE(TAG, "Failed to derive key %zu for input %zu", p, i);
         continue;
       }
-      plan[i].attempted = true;
-      memcpy(plan[i].signing_pubkeys[plan[i].num_signing_pubkeys++],
-             keys[p]->pub_key, EC_PUBLIC_KEY_LEN);
+      attempted = true;
+      mark_refused_listing(psbt, plan, keys[p]);
     }
 
+    size_t signatures_before = input_signature_count(psbt, i);
+    swap_key_origins(&psbt->inputs[i], &plan[i]);
     for (size_t p = 0; p < num_paths; p++) {
       if (!keys[p])
         continue;
@@ -347,35 +301,35 @@ size_t psbt_sign(struct wally_psbt *psbt, bool is_testnet,
       else
         ESP_LOGE(TAG, "Failed to sign input %zu: %d", i, ret);
     }
+
+    /* What matters is whether an input we cleared ended up holding a new
+     * signature, by every key of ours it lists. */
+    if (result && attempted) {
+      result->attempted++;
+      if (input_signature_count(psbt, i) > signatures_before) {
+        if (input_signed_by_listed_keys(psbt, i, keys, num_paths))
+          result->signed_ok++;
+        else
+          result->missing_keys++;
+      }
+    }
+    swap_key_origins(&psbt->inputs[i], &plan[i]);
     for (size_t p = 0; p < num_paths; p++)
       bip32_key_free(keys[p]);
   }
 
   wally_psbt_signing_cache_disable(psbt);
 
-  for (size_t i = 0; i < num_inputs; i++)
-    restore_input_state(psbt, i, &plan[i], result);
-
-  /* Tally against the final PSBT rather than per call: what matters is
-   * whether an input we cleared ended the pass holding a new signature, by
-   * every key of ours it lists. */
-  if (result) {
-    for (size_t i = 0; i < num_inputs; i++) {
-      if (!plan[i].attempted)
-        continue;
-      result->attempted++;
-      if (input_signature_count(psbt, i) <= plan[i].sig_baseline)
-        continue;
-      if (input_signed_by_listed_keys(psbt, i, &plan[i]))
-        result->signed_ok++;
-      else
-        result->missing_keys++;
+  for (size_t i = 0; i < num_inputs; i++) {
+    swap_key_origins(&psbt->inputs[i], &plan[i]);
+    if (plan[i].lists_signing_key) {
+      ESP_LOGW(TAG, "Policy-denied input %zu lists a key signed with", i);
+      if (result)
+        result->blocked++;
     }
   }
 
 cleanup:
-  for (size_t i = 0; i < num_inputs; i++)
-    release_input_state(&plan[i]);
   free(plan);
 
   return signatures_added;
