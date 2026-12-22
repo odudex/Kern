@@ -4,12 +4,14 @@
  */
 
 #include "../bip138_keys.h"
+#include "../wallet.h"
 #include "vectors.h"
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 #include <wally_address.h>
 #include <wally_core.h>
+#include <wally_descriptor.h>
 
 static int tests_run = 0;
 static int tests_failed = 0;
@@ -51,17 +53,27 @@ static void test_vectors(void) {
   }
 }
 
+/* bip138_keys_from_descriptor on the text of a testnet descriptor. */
+static bool keys_from_text(const char *text, uint8_t *keys,
+                           bip138_key_origin *origins, size_t max_keys,
+                           size_t *count) {
+  struct wally_descriptor *desc = NULL;
+  bool ok = wallet_descriptor_parse(text, NULL, WALLY_NETWORK_BITCOIN_TESTNET,
+                                    &desc) == WALLY_OK &&
+            bip138_keys_from_descriptor(desc, keys, origins, max_keys, count);
+  wally_descriptor_free(desc);
+  return ok;
+}
+
 static void test_descriptors(void) {
   uint8_t keys[BIP138_KEYS_MAX * 32];
   bip138_key_origin origins[BIP138_KEYS_MAX];
   size_t count = 0;
-  const uint32_t testnet = WALLY_NETWORK_BITCOIN_TESTNET;
 
   const char *multisig =
       "wsh(sortedmulti(1," KEY_A "/<0;1>/*," KEY_B "/<0;1>/*))";
   check("multisig extracts two keys",
-        bip138_keys_from_descriptor(multisig, testnet, keys, origins,
-                                    BIP138_KEYS_MAX, &count) &&
+        keys_from_text(multisig, keys, origins, BIP138_KEYS_MAX, &count) &&
             count == 2);
   check("first key matches the vector", memcmp(keys, xonly_a, 32) == 0);
   check("first origin is 48'/1'/0'/2'",
@@ -70,47 +82,36 @@ static void test_descriptors(void) {
         origins[1].depth == 4 && origins[1].child[2] == (1 | 0x80000000u));
   check("keys are distinct", memcmp(keys, keys + 32, 32) != 0);
   check("max_keys is enforced",
-        !bip138_keys_from_descriptor(multisig, testnet, keys, NULL, 1, &count));
-  check("wrong network fails",
-        !bip138_keys_from_descriptor(multisig, WALLY_NETWORK_BITCOIN_MAINNET,
-                                     keys, NULL, BIP138_KEYS_MAX, &count));
+        !keys_from_text(multisig, keys, NULL, 1, &count));
 
   const char *mixed = "wsh(multi(1," KEY_A "/<0;1>/*," LITERAL "))";
   check("literal pubkey is skipped",
-        bip138_keys_from_descriptor(mixed, testnet, keys, origins,
-                                    BIP138_KEYS_MAX, &count) &&
+        keys_from_text(mixed, keys, origins, BIP138_KEYS_MAX, &count) &&
             count == 1 && memcmp(keys, xonly_a, 32) == 0);
 
   const char *taproot = "tr(" KEY_A "/<0;1>/*)";
   check("taproot key extracts",
-        bip138_keys_from_descriptor(taproot, testnet, keys, NULL,
-                                    BIP138_KEYS_MAX, &count) &&
+        keys_from_text(taproot, keys, NULL, BIP138_KEYS_MAX, &count) &&
             count == 1 && memcmp(keys, xonly_a, 32) == 0);
 
   const char *bare = "wpkh(" TPUB_B ")";
   check("bare xpub yields no key",
-        !bip138_keys_from_descriptor(bare, testnet, keys, NULL, BIP138_KEYS_MAX,
-                                     &count));
+        !keys_from_text(bare, keys, NULL, BIP138_KEYS_MAX, &count));
 
   const char *no_origin = "wpkh(" TPUB_A "/0/*)";
   check("key without origin has depth 0",
-        bip138_keys_from_descriptor(no_origin, testnet, keys, origins,
-                                    BIP138_KEYS_MAX, &count) &&
+        keys_from_text(no_origin, keys, origins, BIP138_KEYS_MAX, &count) &&
             count == 1 && origins[0].depth == 0);
 
   const char *repeated = "wsh(or_d(pk(" KEY_A "/<0;1>/*),and_v(v:pk(" TPUB_A
                          "/<2;3>/*),older(100))))";
   check("repeated key is deduplicated",
-        bip138_keys_from_descriptor(repeated, testnet, keys, origins,
-                                    BIP138_KEYS_MAX, &count) &&
+        keys_from_text(repeated, keys, origins, BIP138_KEYS_MAX, &count) &&
             count == 1 && origins[0].depth == 4);
 
-  check("NULL descriptor fails",
-        !bip138_keys_from_descriptor(NULL, testnet, keys, NULL, BIP138_KEYS_MAX,
-                                     &count));
-  check("garbage fails",
-        !bip138_keys_from_descriptor("wpkh(", testnet, keys, NULL,
-                                     BIP138_KEYS_MAX, &count));
+  check(
+      "NULL descriptor fails",
+      !bip138_keys_from_descriptor(NULL, keys, NULL, BIP138_KEYS_MAX, &count));
 }
 
 int main(void) {

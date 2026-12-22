@@ -7,17 +7,24 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <wally_core.h>
+#include <wally_descriptor.h>
 
-bool bip138_backup_encrypt(const char *descriptor, const char *alias,
-                           uint8_t **blob_out, size_t *blob_len) {
+bool bip138_backup_encrypt_parsed(const struct wally_descriptor *desc,
+                                  const char *alias, uint8_t **blob_out,
+                                  size_t *blob_len) {
   (void)alias;
-  if (!descriptor || !blob_out || !blob_len)
+  char *descriptor = NULL;
+  if (!blob_out || !blob_len ||
+      wally_descriptor_canonicalize(desc, 0, &descriptor) != WALLY_OK)
     return false;
   size_t len = strlen(descriptor);
-  uint8_t *blob = malloc(len ? len : 1);
+  uint8_t *blob = malloc(len);
+  if (blob)
+    memcpy(blob, descriptor, len);
+  wally_free_string(descriptor);
   if (!blob)
     return false;
-  memcpy(blob, descriptor, len);
   *blob_out = blob;
   *blob_len = len;
   return true;

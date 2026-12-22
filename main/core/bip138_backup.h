@@ -7,6 +7,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+struct wally_descriptor;
+
 /* Largest backup the recovery path will read. */
 #define BIP138_BACKUP_MAX_LEN (32 * 1024)
 /* Distinct container derivation paths tried during recovery: one per distinct
@@ -24,6 +26,13 @@ KERN_WARN_UNUSED_RESULT bool bip138_backup_encrypt(const char *descriptor,
                                                    const char *alias,
                                                    uint8_t **blob_out,
                                                    size_t *blob_len);
+
+/* Same for a parsed descriptor, stored as the text it was parsed from with its
+ * checksum. */
+KERN_WARN_UNUSED_RESULT bool
+bip138_backup_encrypt_parsed(const struct wally_descriptor *desc,
+                             const char *alias, uint8_t **blob_out,
+                             size_t *blob_len);
 
 /* Recovers the descriptor with the loaded key, trying the container's paths
  * and then the BIP's common paths. *approved_out (optional) is true only when
