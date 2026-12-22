@@ -15,62 +15,21 @@ static bool p2wpkh_from_pubkey(const uint8_t *pubkey, size_t pubkey_len,
                                           out_len) == WALLY_OK;
 }
 
-static bool p2pkh_from_pubkey(const uint8_t *pubkey, size_t pubkey_len,
-                              uint8_t *out, size_t *out_len) {
-  uint8_t pkh20[HASH160_LEN];
-  if (wally_hash160(pubkey, pubkey_len, pkh20, HASH160_LEN) != WALLY_OK)
-    return false;
-
-  out[0] = 0x76;              /* OP_DUP */
-  out[1] = 0xa9;              /* OP_HASH160 */
-  out[2] = 0x14;              /* push 20 bytes */
-  memcpy(out + 3, pkh20, 20); /* 20-byte hash160 */
-  out[23] = 0x88;             /* OP_EQUALVERIFY */
-  out[24] = 0xac;             /* OP_CHECKSIG */
-  *out_len = 25;
-  return true;
-}
-
 static bool p2sh_p2wpkh_from_pubkey(const uint8_t *pubkey, size_t pubkey_len,
                                     uint8_t *spk_out, size_t *spk_len,
                                     uint8_t *redeem_out, size_t *redeem_len) {
-  uint8_t witness_prog[SCRIPT_TEMPLATE_P2SH_P2WPKH_REDEEM_LEN];
-  size_t witness_prog_len = 0;
-  if (!p2wpkh_from_pubkey(pubkey, pubkey_len, witness_prog,
-                          &witness_prog_len) ||
-      witness_prog_len != SCRIPT_TEMPLATE_P2SH_P2WPKH_REDEEM_LEN)
+  uint8_t redeem[SCRIPT_TEMPLATE_P2SH_P2WPKH_REDEEM_LEN];
+  size_t len = 0;
+  if (!p2wpkh_from_pubkey(pubkey, pubkey_len, redeem, &len) ||
+      wally_scriptpubkey_p2sh_from_bytes(redeem, len, WALLY_SCRIPT_HASH160,
+                                         spk_out, WALLY_SCRIPTPUBKEY_P2SH_LEN,
+                                         spk_len) != WALLY_OK)
     return false;
-
-  uint8_t sh20[HASH160_LEN];
-  if (wally_hash160(witness_prog, witness_prog_len, sh20, HASH160_LEN) !=
-      WALLY_OK)
-    return false;
-
-  spk_out[0] = 0xa9;             /* OP_HASH160 */
-  spk_out[1] = 0x14;             /* push 20 bytes */
-  memcpy(spk_out + 2, sh20, 20); /* 20-byte script hash */
-  spk_out[22] = 0x87;            /* OP_EQUAL */
-  *spk_len = SCRIPT_TEMPLATE_P2SH_P2WPKH_SPK_LEN;
 
   if (redeem_out && redeem_len) {
-    memcpy(redeem_out, witness_prog, witness_prog_len);
-    *redeem_len = witness_prog_len;
+    memcpy(redeem_out, redeem, len);
+    *redeem_len = len;
   }
-  return true;
-}
-
-static bool p2tr_from_pubkey(const uint8_t *pubkey, size_t pubkey_len,
-                             uint8_t *out, size_t *out_len) {
-  uint8_t tweaked_pk33[EC_PUBLIC_KEY_LEN];
-  if (wally_ec_public_key_bip341_tweak(pubkey, pubkey_len, NULL, 0, 0,
-                                       tweaked_pk33,
-                                       sizeof(tweaked_pk33)) != WALLY_OK)
-    return false;
-
-  out[0] = 0x51;                         /* OP_1 */
-  out[1] = 0x20;                         /* push 32 bytes */
-  memcpy(out + 2, tweaked_pk33 + 1, 32); /* x-only tweaked pubkey */
-  *out_len = 34;
   return true;
 }
 
@@ -105,14 +64,20 @@ bool script_template_from_pubkey(script_template_type_t type,
 
   switch (type) {
   case SCRIPT_TEMPLATE_P2PKH:
-    return p2pkh_from_pubkey(pubkey, pubkey_len, spk_out, spk_len);
+    return wally_scriptpubkey_p2pkh_from_bytes(
+               pubkey, pubkey_len, WALLY_SCRIPT_HASH160, spk_out,
+               WALLY_SCRIPTPUBKEY_P2PKH_LEN, spk_len) == WALLY_OK;
   case SCRIPT_TEMPLATE_P2SH_P2WPKH:
     return p2sh_p2wpkh_from_pubkey(pubkey, pubkey_len, spk_out, spk_len,
                                    redeem_out, redeem_len);
   case SCRIPT_TEMPLATE_P2WPKH:
     return p2wpkh_from_pubkey(pubkey, pubkey_len, spk_out, spk_len);
   case SCRIPT_TEMPLATE_P2TR:
-    return p2tr_from_pubkey(pubkey, pubkey_len, spk_out, spk_len);
+    /* libwally takes an x-only key as already tweaked. */
+    return pubkey_len == EC_PUBLIC_KEY_LEN &&
+           wally_scriptpubkey_p2tr_from_bytes(pubkey, pubkey_len, 0, spk_out,
+                                              WALLY_SCRIPTPUBKEY_P2TR_LEN,
+                                              spk_len) == WALLY_OK;
   }
 
   return false;
