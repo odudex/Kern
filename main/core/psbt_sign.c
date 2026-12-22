@@ -1,6 +1,7 @@
 #include "bip32_path.h"
 #include "key.h"
 #include "psbt.h"
+#include "psbt_internal.h"
 #include <esp_log.h>
 #include <stdlib.h>
 #include <string.h>
@@ -334,10 +335,6 @@ cleanup:
 
   return signatures_added;
 }
-
-/* BIP-174 input field types. */
-#define PSBT_IN_REDEEM_SCRIPT 0x04
-#define PSBT_IN_WITNESS_SCRIPT 0x05
 
 /* A key hash as miniscript's pk_h compiles it: OP_DUP OP_HASH160 <20 bytes>
  * OP_EQUALVERIFY. A match inside other pushed data only keeps key origins

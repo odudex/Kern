@@ -155,38 +155,29 @@ static bool wrapper_fits_spk(registry_wrapper_t wrapper,
   }
 }
 
+/* Whether the input's script in `field` is exactly `script`; an empty one is
+ * not compared. */
+static bool input_script_matches(const struct wally_psbt_input *in,
+                                 uint32_t field, const uint8_t *script,
+                                 size_t len) {
+  if (!len)
+    return true;
+  const struct wally_map_item *item =
+      wally_map_get_integer(&in->psbt_fields, field);
+  return item && item->value_len == len &&
+         memcmp(item->value, script, len) == 0;
+}
+
 static bool input_inner_scripts_match(const struct wally_psbt *psbt,
                                       size_t input_i,
                                       const expected_scripts_t *exp) {
-  if (exp->redeem_len > 0) {
-    unsigned char buf[PSBT_MAX_INNER_SCRIPT_LEN];
-    size_t psbt_len = 0, written = 0;
-    if (wally_psbt_get_input_redeem_script_len(psbt, input_i, &psbt_len) !=
-            WALLY_OK ||
-        psbt_len != exp->redeem_len ||
-        wally_psbt_get_input_redeem_script(psbt, input_i, buf, sizeof(buf),
-                                           &written) != WALLY_OK ||
-        written != exp->redeem_len ||
-        memcmp(buf, exp->redeem, exp->redeem_len) != 0) {
-      return false;
-    }
-  }
-
-  if (exp->witness_len > 0) {
-    unsigned char buf[PSBT_MAX_INNER_SCRIPT_LEN];
-    size_t psbt_len = 0, written = 0;
-    if (wally_psbt_get_input_witness_script_len(psbt, input_i, &psbt_len) !=
-            WALLY_OK ||
-        psbt_len != exp->witness_len ||
-        wally_psbt_get_input_witness_script(psbt, input_i, buf, sizeof(buf),
-                                            &written) != WALLY_OK ||
-        written != exp->witness_len ||
-        memcmp(buf, exp->witness, exp->witness_len) != 0) {
-      return false;
-    }
-  }
-
-  return true;
+  if (input_i >= psbt->num_inputs)
+    return false;
+  const struct wally_psbt_input *in = &psbt->inputs[input_i];
+  return input_script_matches(in, PSBT_IN_REDEEM_SCRIPT, exp->redeem,
+                              exp->redeem_len) &&
+         input_script_matches(in, PSBT_IN_WITNESS_SCRIPT, exp->witness,
+                              exp->witness_len);
 }
 
 static bool claim_matches_spk(const claim_t *claim, const uint8_t *pubkey,
