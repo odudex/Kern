@@ -2172,12 +2172,13 @@ static void test_tr_bip86_input_owned(void) {
 }
 
 /* Two inputs on the same key; input 1 claims another seed's fingerprint, so
- * the policy refuses it, but wally_psbt_sign() would key-path sign it too. */
+ * the policy refuses it, but its key origin names the key input 0 signs with.
+ */
 static void test_tr_keypath_denied_input(void) {
   for (size_t v = 0; v < 2; v++) {
     char name[96];
     snprintf(name, sizeof(name),
-             "taproot v%u: key-path sig on a denied input is discarded",
+             "taproot v%u: a denied input gets no key-path sig",
              (unsigned)PSBT_VERSIONS[v]);
     TEST(name);
     const char *descs[] = {TR_BIP86_OURS, TR_BIP86_FOREIGN};
@@ -2270,7 +2271,7 @@ static void test_tr_script_path_denied_input(void) {
   for (size_t v = 0; v < 2; v++) {
     char name[96];
     snprintf(name, sizeof(name),
-             "taproot v%u: script-path sig on a denied input is discarded",
+             "taproot v%u: a denied input gets no script-path sig",
              (unsigned)PSBT_VERSIONS[v]);
     TEST(name);
     const char *descs[] = {TR_LEAF_OURS, TR_LEAF_FOREIGN};
@@ -2458,9 +2459,8 @@ static void test_tr_key_path_verified(void) {
   registry_clear();
 }
 
-/* Out of memory once signing is done: restoring a denied input must not need
- * an allocation, or our signature stays on it while the UI says it was
- * discarded. */
+/* Out of memory once signing is done: giving the inputs their key origins back
+ * must not need an allocation, or the exported PSBT loses them. */
 static bool fail_mallocs;
 static bool fail_after_signing;
 /* Allocations to let through before a single one fails; -1 for none. */
@@ -2531,6 +2531,9 @@ static void test_restore_without_memory(void) {
       if (res.blocked != 1 || ours_left ||
           psbt->inputs[1].signatures.num_items != 1)
         FAIL("our signature leaked onto the denied input");
+      else if (psbt->inputs[0].keypaths.num_items != 1 ||
+               psbt->inputs[1].keypaths.num_items != 1)
+        FAIL("an input lost its key origin");
       else
         PASS();
     }
@@ -2554,6 +2557,9 @@ static void test_restore_without_memory(void) {
                  psbt, 1, &internal_len) != WALLY_OK ||
              internal_len != EC_XONLY_PUBLIC_KEY_LEN)
       FAIL("the denied input lost its internal key");
+    else if (psbt->inputs[0].taproot_leaf_paths.num_items != 1 ||
+             psbt->inputs[1].taproot_leaf_paths.num_items != 1)
+      FAIL("an input lost its key origin");
     else
       PASS();
   }
@@ -3196,11 +3202,9 @@ static struct wally_psbt *make_reused_address_psbt(void) {
   return psbt;
 }
 
-/* Regression: one wally_psbt_sign() call signs every input naming the key it
- * was handed, so signing input 0 also signs input 1 when both sit on the same
- * address. Counting per call saw input 1 gain nothing on its own turn and
- * reported it unsigned, warning the user that a fully signed PSBT was
- * incomplete. */
+/* Regression: signing input 0 used to sign input 1 as well when both sit on the
+ * same address. Input 1 then gained nothing on its own turn and was reported
+ * unsigned, warning the user that a fully signed PSBT was incomplete. */
 static void test_sign_counts_reused_address(void) {
   TEST("psbt_sign: both inputs on a reused address count as signed");
 
@@ -3221,7 +3225,7 @@ static void test_sign_counts_reused_address(void) {
   if (!added)
     FAIL("the signing pass did nothing");
   else if (!sigs0 || !sigs1)
-    FAIL("libwally should have signed both inputs on the shared address");
+    FAIL("both inputs on the shared address should be signed");
   else if (result.attempted != 2)
     FAIL("both inputs should have been attempted");
   else if (result.signed_ok != 2)
@@ -4884,16 +4888,22 @@ static void test_psbt_sign_taptree_leaf_after_key_path(void) {
     PASS();
 }
 
-/* The signing gate is only real if it survives libwally signing the whole
- * PSBT at once. Input 1 here is a second UTXO at an address we own, labelled
- * with someone else's fingerprint so it classifies EXTERNAL; its keypath still
- * names the key input 0 signs with, so wally_psbt_sign() reaches it. */
-static void test_psbt_sign_denied_input_keeps_no_signature(void) {
-  TEST("psbt_sign: denied input naming our key keeps no signature");
+/* The signing gate is only real if libwally, which signs a whole PSBT at once,
+ * cannot get past it. Input 1 here is a second UTXO at an address we own,
+ * labelled with someone else's fingerprint so it classifies EXTERNAL; its
+ * keypath still names the key input 0 signs with. */
+static void test_psbt_sign_denied_input_keeps_no_signature(bool uncompressed) {
+  TEST(uncompressed
+           ? "psbt_sign: denied input naming our uncompressed key is reported"
+           : "psbt_sign: denied input naming our key keeps no signature");
 
   struct ext_key *derived = NULL;
-  if (!key_get_derived_key("m/84'/0'/0'/0/0", &derived)) {
+  uint8_t full[EC_PUBLIC_KEY_UNCOMPRESSED_LEN];
+  if (!key_get_derived_key("m/84'/0'/0'/0/0", &derived) ||
+      wally_ec_public_key_decompress(derived->pub_key, EC_PUBLIC_KEY_LEN, full,
+                                     sizeof(full)) != WALLY_OK) {
     FAIL("key derivation failed");
+    bip32_key_free(derived);
     return;
   }
 
@@ -4915,8 +4925,9 @@ static void test_psbt_sign_denied_input_keeps_no_signature(void) {
   struct wally_psbt *psbt = make_two_input_psbt(
       REF_SPK_P2WPKH, sizeof(REF_SPK_P2WPKH), derived->pub_key,
       sizeof(derived->pub_key), kp_ours, sizeof(kp_ours), REF_SPK_P2WPKH,
-      sizeof(REF_SPK_P2WPKH), derived->pub_key, sizeof(derived->pub_key),
-      kp_foreign, sizeof(kp_foreign));
+      sizeof(REF_SPK_P2WPKH), uncompressed ? full : derived->pub_key,
+      uncompressed ? sizeof(full) : sizeof(derived->pub_key), kp_foreign,
+      sizeof(kp_foreign));
   bip32_key_free(derived);
   if (!psbt) {
     FAIL("make_two_input_psbt");
@@ -4945,9 +4956,158 @@ static void test_psbt_sign_denied_input_keeps_no_signature(void) {
   else if (sigs1 != 0)
     FAIL("denied input kept a signature");
   else if (res.blocked != 1)
-    FAIL("discarded signature not reported");
+    FAIL("refused input listing our key not reported");
   else
     PASS();
+}
+
+/* Counts the signing calls and the most inputs any of them could sign: those
+ * whose key origins are in the PSBT at the time. */
+static size_t sign_calls, most_signable;
+int __real_wally_psbt_sign_bip32(struct wally_psbt *psbt,
+                                 const struct ext_key *hdkey, uint32_t flags);
+int __wrap_wally_psbt_sign_bip32(struct wally_psbt *psbt,
+                                 const struct ext_key *hdkey, uint32_t flags) {
+  size_t signable = 0;
+  for (size_t i = 0; i < psbt->num_inputs; i++)
+    signable += psbt->inputs[i].keypaths.num_items ||
+                psbt->inputs[i].taproot_leaf_paths.num_items;
+  sign_calls++;
+  if (signable > most_signable)
+    most_signable = signable;
+  return __real_wally_psbt_sign_bip32(psbt, hdkey, flags);
+}
+
+/* Inputs on one address all list the key each of them is signed with, so
+ * signing them together would sign each once per input. */
+static void test_psbt_sign_one_input_at_a_time(void) {
+  registry_clear();
+  bool registered =
+      registry_add_from_string("leaf", TR_LEAF_OURS, STORAGE_FLASH, false);
+  for (int taproot = 0; taproot <= 1; taproot++) {
+    TEST(taproot ? "psbt_sign: taproot leaf inputs are signed one at a time"
+                 : "psbt_sign: P2WPKH inputs are signed one at a time");
+    const char *descs[] = {TR_LEAF_OURS, TR_LEAF_OURS, TR_LEAF_OURS};
+    struct wally_psbt *psbt =
+        taproot ? make_tr_psbt(descs, 3, 0, 0, WALLY_PSBT_VERSION_0)
+                : make_reused_address_psbt();
+    if (!psbt || !registered) {
+      FAIL("fixture");
+      wally_psbt_free(psbt);
+      continue;
+    }
+    psbt_sign_policy_t policy = {0};
+    psbt_sign_result_t res;
+    sign_calls = most_signable = 0;
+    size_t n = psbt_sign(psbt, false, policy, &res);
+    bool complete = true;
+    for (size_t i = 0; i < psbt->num_inputs; i++) {
+      const struct wally_psbt_input *in = &psbt->inputs[i];
+      complete =
+          complete && (taproot ? in->taproot_leaf_signatures.num_items == 1 &&
+                                     in->taproot_leaf_paths.num_items == 1
+                               : in->signatures.num_items == 1 &&
+                                     in->keypaths.num_items == 1);
+    }
+    if (n != psbt->num_inputs || res.signed_ok != psbt->num_inputs ||
+        res.blocked)
+      FAIL("every input should be signed");
+    else if (!complete)
+      FAIL("expected one signature and the key origin on every input");
+    else if (sign_calls != psbt->num_inputs || most_signable != 1)
+      FAIL("a signing call could reach another input");
+    else
+      PASS();
+    wally_psbt_free(psbt);
+  }
+  registry_clear();
+}
+
+/* Input 1 is ours, at m/84'/0'/0'/0/1. Input 0 is on the same address. */
+static struct wally_psbt *make_second_key_psbt(const uint8_t *fp0,
+                                               struct ext_key **key_out) {
+  uint8_t kp0[24] = {0x00, 0x00, 0x00, 0x00, 0x54, 0x00, 0x00, 0x80,
+                     0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x00, 0x80,
+                     0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00};
+  uint8_t kp1[24], spk[22];
+  size_t spk_len = 0;
+  memcpy(kp1, kp0, sizeof(kp1));
+  memcpy(kp0, fp0, BIP32_KEY_FINGERPRINT_LEN);
+  if (!key_get_derived_key("m/84'/0'/0'/0/1", key_out) ||
+      wally_witness_program_from_bytes((*key_out)->pub_key, EC_PUBLIC_KEY_LEN,
+                                       WALLY_SCRIPT_HASH160, spk, sizeof(spk),
+                                       &spk_len) != WALLY_OK)
+    return NULL;
+  return make_two_input_psbt(
+      spk, spk_len, (*key_out)->pub_key, EC_PUBLIC_KEY_LEN, kp0, sizeof(kp0),
+      spk, spk_len, (*key_out)->pub_key, EC_PUBLIC_KEY_LEN, kp1, sizeof(kp1));
+}
+
+static void test_psbt_sign_refused_input_without_utxo(void) {
+  TEST("psbt_sign: a refused input with no utxo does not stop ours");
+  const uint8_t foreign[BIP32_KEY_FINGERPRINT_LEN] = {0xde, 0xad, 0xbe, 0xef};
+  struct ext_key *key = NULL;
+  struct wally_psbt *psbt = make_second_key_psbt(foreign, &key);
+  if (!psbt) {
+    FAIL("fixture");
+    bip32_key_free(key);
+    return;
+  }
+  wally_psbt_input_set_witness_utxo(&psbt->inputs[0], NULL);
+  psbt_sign_policy_t policy = {0};
+  psbt_sign_result_t res;
+  size_t n = psbt_sign(psbt, false, policy, &res);
+  if (n != 1 || res.attempted != 1 || res.signed_ok != 1 ||
+      psbt->inputs[1].signatures.num_items != 1)
+    FAIL("our input was not signed");
+  else if (psbt->inputs[0].signatures.num_items != 0)
+    FAIL("the refused input was signed");
+  else if (res.blocked)
+    FAIL("an input nothing could sign was reported as refused a signature");
+  else
+    PASS();
+  wally_psbt_free(psbt);
+  bip32_key_free(key);
+}
+
+/* Both inputs are cleared, but input 1 also lists the key of input 0, which is
+ * not in its script. */
+static void test_psbt_sign_ignores_other_listed_keys(void) {
+  TEST("psbt_sign: an input is not signed with another input's key");
+  const uint8_t ours[BIP32_KEY_FINGERPRINT_LEN] = {0};
+  struct ext_key *key = NULL, *first = NULL;
+  struct wally_psbt *psbt = make_second_key_psbt(ours, &key);
+  struct wally_tx_output *utxo = NULL;
+  if (!psbt || !key_get_derived_key("m/84'/0'/0'/0/0", &first) ||
+      wally_tx_output_init_alloc(100000, REF_SPK_P2WPKH, sizeof(REF_SPK_P2WPKH),
+                                 &utxo) != WALLY_OK) {
+    FAIL("fixture");
+  } else {
+    const uint32_t path[] = {0x80000054, 0x80000000, 0x80000000, 0, 0};
+    wally_psbt_set_input_witness_utxo(psbt, 0, utxo);
+    wally_map_clear(&psbt->inputs[0].keypaths);
+    for (size_t i = 0; i < 2; i++)
+      wally_psbt_add_input_keypath(psbt, (uint32_t)i, first->pub_key,
+                                   EC_PUBLIC_KEY_LEN, ours, sizeof(ours), path,
+                                   5);
+    psbt_sign_policy_t policy = {0};
+    psbt_sign_result_t res;
+    size_t n = psbt_sign(psbt, false, policy, &res);
+    size_t idx = 0;
+    if (n != 2 || res.signed_ok != 2)
+      FAIL("both inputs should be signed");
+    else if (psbt->inputs[1].signatures.num_items != 1 ||
+             wally_map_find(&psbt->inputs[1].signatures, key->pub_key,
+                            EC_PUBLIC_KEY_LEN, &idx) != WALLY_OK ||
+             !idx)
+      FAIL("input 1 should hold the signature of its own key only");
+    else
+      PASS();
+  }
+  wally_tx_output_free(utxo);
+  wally_psbt_free(psbt);
+  bip32_key_free(first);
+  bip32_key_free(key);
 }
 
 /* ------------------------------------------------------------------ */
@@ -5801,7 +5961,11 @@ int main(void) {
   test_psbt_sign_taptree_signs_every_listed_key();
   test_psbt_sign_taptree_order_independent();
   test_psbt_sign_taptree_leaf_after_key_path();
-  test_psbt_sign_denied_input_keeps_no_signature();
+  test_psbt_sign_denied_input_keeps_no_signature(false);
+  test_psbt_sign_denied_input_keeps_no_signature(true);
+  test_psbt_sign_one_input_at_a_time();
+  test_psbt_sign_refused_input_without_utxo();
+  test_psbt_sign_ignores_other_listed_keys();
   test_psbt_classify_registry_wsh_owned();
   test_psbt_classify_registry_wsh_tampered_witness();
   test_psbt_classify_registry_miniscript_owned();

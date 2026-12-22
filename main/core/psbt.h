@@ -262,10 +262,9 @@ typedef struct {
 // ours, from another multipath group of the same policy say, that signed
 // nothing; they are not in `signed_ok`.
 //
-// `blocked` counts inputs the policy refused that libwally signed anyway
-// because they name a key used elsewhere in the transaction, and whose
-// signature was therefore discarded. A PSBT arranged that way is not something
-// an honest coordinator produces.
+// `blocked` counts inputs the policy refused that list a key another input is
+// signed with, and so could have collected a signature from it. None is made.
+// A PSBT arranged that way is not something an honest coordinator produces.
 typedef struct {
   size_t attempted;
   size_t signed_ok;
