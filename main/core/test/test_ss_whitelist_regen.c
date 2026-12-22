@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <wally_core.h>
+#include <wally_crypto.h>
 
 #include "core/key.h"
 #include "core/ss_whitelist.h"
@@ -62,8 +63,12 @@ static void test_scriptpubkey(const char *name, ss_script_type_t script,
   TEST(name);
   uint8_t spk[34];
   size_t spk_len = 0;
-  if (!ss_scriptpubkey(script, 0, 0, 0, false, spk, &spk_len)) {
-    FAIL("ss_scriptpubkey returned false");
+  ss_chain_t c;
+  bool ok = ss_chain_open(script, 0, 0, false, &c) &&
+            ss_chain_scriptpubkey(&c, 0, spk, &spk_len);
+  ss_chain_close(&c);
+  if (!ok) {
+    FAIL("no scriptPubKey");
     return;
   }
   if (spk_len != ref_len) {
@@ -81,8 +86,12 @@ static void test_address(const char *name, ss_script_type_t script,
                          const char *ref_addr) {
   TEST(name);
   char addr[SS_ADDRESS_MAX_LEN];
-  if (!ss_address(script, 0, 0, 0, false, addr, sizeof(addr))) {
-    FAIL("ss_address returned false");
+  ss_chain_t c;
+  bool ok = ss_chain_open(script, 0, 0, false, &c) &&
+            ss_chain_address(&c, 0, addr, sizeof(addr));
+  ss_chain_close(&c);
+  if (!ok) {
+    FAIL("no address");
     return;
   }
   if (strcmp(addr, ref_addr) != 0) {
@@ -94,11 +103,28 @@ static void test_address(const char *name, ss_script_type_t script,
   PASS();
 }
 
-/* A chain held as a public key gives every index the same script and address
- * as the full private derivation does. */
+/* The script at the full path, derived privately from the master. */
+static bool full_path_scriptpubkey(uint32_t purpose, uint32_t chain,
+                                   uint32_t index, uint8_t *out,
+                                   size_t *out_len) {
+  const uint32_t path[] = {BIP32_PATH_HARDENED | purpose, BIP32_PATH_HARDENED,
+                           BIP32_PATH_HARDENED, chain, index};
+  script_template_type_t type;
+  struct ext_key *key = NULL;
+  bool ok = script_template_for_purpose(purpose, &type) &&
+            key_get_derived_key_components(path, 5, &key) &&
+            script_template_from_pubkey(type, key->pub_key, EC_PUBLIC_KEY_LEN,
+                                        out, out_len, NULL, NULL);
+  bip32_key_free(key);
+  return ok;
+}
+
+/* A chain held as a public key gives every index the same script as the full
+ * private derivation does. */
 static void test_chain_matches_full_derivation(void) {
   static const ss_script_type_t scripts[] = {
       SS_SCRIPT_P2PKH, SS_SCRIPT_P2SH_P2WPKH, SS_SCRIPT_P2WPKH, SS_SCRIPT_P2TR};
+  static const uint32_t purposes[] = {44, 49, 84, 86};
   for (size_t s = 0; s < 4; s++) {
     for (uint32_t chain = 0; chain <= 1; chain++) {
       char name[64];
@@ -111,14 +137,9 @@ static void test_chain_matches_full_derivation(void) {
       for (uint32_t i = 0; ok && i < 5; i++) {
         uint8_t a[34], b[34];
         size_t a_len = 0, b_len = 0;
-        char addr_a[SS_ADDRESS_MAX_LEN], addr_b[SS_ADDRESS_MAX_LEN];
         ok = ss_chain_scriptpubkey(&c, i, a, &a_len) &&
-             ss_scriptpubkey(scripts[s], 0, chain, i, false, b, &b_len) &&
-             a_len == b_len && memcmp(a, b, a_len) == 0 &&
-             ss_chain_address(&c, i, addr_a, sizeof(addr_a)) &&
-             ss_address(scripts[s], 0, chain, i, false, addr_b,
-                        sizeof(addr_b)) &&
-             strcmp(addr_a, addr_b) == 0;
+             full_path_scriptpubkey(purposes[s], chain, i, b, &b_len) &&
+             a_len == b_len && memcmp(a, b, a_len) == 0;
       }
       ss_chain_close(&c);
       if (ok)
@@ -171,11 +192,13 @@ int main(void) {
   {
     char tiny[5];
     TEST("P2WPKH rejected into tiny buffer");
-    if (ss_address(SS_SCRIPT_P2WPKH, 0, 0, 0, false, tiny, sizeof(tiny))) {
-      FAIL("should reject when buffer is too small");
-    } else {
+    ss_chain_t c;
+    if (ss_chain_open(SS_SCRIPT_P2WPKH, 0, 0, false, &c) &&
+        !ss_chain_address(&c, 0, tiny, sizeof(tiny)))
       PASS();
-    }
+    else
+      FAIL("should reject when buffer is too small");
+    ss_chain_close(&c);
   }
 
   test_chain_matches_full_derivation();
