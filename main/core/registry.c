@@ -2,7 +2,6 @@
 #include "../utils/secure_mem.h"
 #include "bip138_backup.h"
 #include "bip32_path.h"
-#include "descriptor_checksum.h"
 #include "descriptor_type.h"
 #include "descriptor_validator.h"
 #include "key.h"
@@ -548,48 +547,6 @@ bool registry_add_parsed(const char *id, struct wally_descriptor *desc,
   return true;
 
 fail:
-  wally_descriptor_free(desc);
-  return false;
-}
-
-bool registry_add_from_string(const char *id, const char *descriptor_str,
-                              storage_location_t loc, bool persist) {
-  if (!id || !descriptor_str)
-    return false;
-  if (descriptor_text_has_uppercase_hardened(descriptor_str)) {
-    ESP_LOGE(TAG, "descriptor uses 'H' hardened marker (not accepted)");
-    return false;
-  }
-  if (registry_len >= REGISTRY_MAX_ENTRIES) {
-    ESP_LOGE(TAG, "registry full (%d entries)", REGISTRY_MAX_ENTRIES);
-    return false;
-  }
-
-  /* Wallet's network only. Wrong-network descriptors are skipped on
-   * boot scan; the validator blocks them on the user load path. */
-  struct wally_descriptor *desc = NULL;
-  int ret = wallet_descriptor_parse(descriptor_str, NULL,
-                                    wallet_wally_network(), &desc);
-  if (ret != WALLY_OK) {
-    ESP_LOGE(TAG, "failed to parse descriptor: %d", ret);
-    return false;
-  }
-
-  unsigned char wallet_fp[BIP32_KEY_FINGERPRINT_LEN];
-  uint32_t num_keys = 0;
-  if (!key_get_fingerprint(wallet_fp) ||
-      wally_descriptor_get_num_keys(desc, &num_keys) != WALLY_OK) {
-    wally_descriptor_free(desc);
-    return false;
-  }
-  for (uint32_t i = 0; i < num_keys; i++) {
-    unsigned char kfp[BIP32_KEY_FINGERPRINT_LEN];
-    if (wally_descriptor_get_key_origin_fingerprint(
-            desc, i, kfp, BIP32_KEY_FINGERPRINT_LEN) == WALLY_OK &&
-        memcmp(wallet_fp, kfp, BIP32_KEY_FINGERPRINT_LEN) == 0)
-      return registry_add_parsed(id, desc, i, loc, persist);
-  }
-  ESP_LOGW(TAG, "wallet fingerprint not found in descriptor '%s'", id);
   wally_descriptor_free(desc);
   return false;
 }

@@ -8,6 +8,7 @@
 #include "core/descriptor_checksum.h"
 #include "core/registry.h"
 #include "core/wallet.h"
+#include "descriptor_helpers.h"
 
 static int tests_passed = 0;
 static int tests_failed = 0;
@@ -714,25 +715,6 @@ int main(void) {
       PASS();
     } else {
       FAIL("NULL not handled");
-    }
-
-    registry_clear();
-    bool added = registry_add_from_string(
-        "h_marker", "wpkh([00000000/84H/0H/0H]" XPUB_84 "/<0;1>/*)",
-        STORAGE_FLASH, false);
-
-    TEST("registry_add_from_string: rejects 'H'-marker descriptor");
-    if (!added) {
-      PASS();
-    } else {
-      FAIL("uppercase H descriptor was accepted");
-    }
-
-    TEST("registry_add_from_string: no entry added after H rejection");
-    if (registry_count() == 0) {
-      PASS();
-    } else {
-      FAIL("registry not empty after rejection");
     }
   }
 

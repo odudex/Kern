@@ -24,6 +24,7 @@
 #include "core/registry.h"
 #include "core/storage.h"
 #include "core/wallet.h"
+#include "descriptor_helpers.h"
 
 /* --- Storage stubs (registry.c persist=false path never calls these) --- */
 esp_err_t storage_save_descriptor(storage_location_t loc, const char *id,

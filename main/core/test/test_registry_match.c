@@ -5,6 +5,7 @@
 #include <wally_core.h>
 
 #include "core/registry.h"
+#include "descriptor_helpers.h"
 
 static int tests_passed = 0;
 static int tests_failed = 0;

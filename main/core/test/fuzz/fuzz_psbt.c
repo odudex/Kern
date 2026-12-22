@@ -4,6 +4,7 @@
 #include "core/key.h"
 #include "core/psbt.h"
 #include "core/registry.h"
+#include "core/test/descriptor_helpers.h"
 #include "core/wallet.h"
 #include "fuzz.h"
 #include <stdbool.h>
