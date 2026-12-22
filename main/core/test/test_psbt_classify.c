@@ -411,8 +411,31 @@ static void test_psbt_classify_fixture_a_p2sh_p2wpkh(void) {
   }
 
   input_ownership_t r = psbt_classify_input(psbt, 0, false);
+
+  /* A redeem script that is altered, a byte short or missing is not the one
+   * the scriptPubKey commits to. */
+  bool bad_accepted = false;
+  redeem[5] ^= 0xff;
+  int ret = wally_psbt_set_input_redeem_script(psbt, 0, redeem, redeem_len);
+  bad_accepted |= psbt_classify_input(psbt, 0, false).ownership ==
+                  PSBT_OWNERSHIP_OWNED_SAFE;
+  redeem[5] ^= 0xff;
+  ret |= wally_psbt_set_input_redeem_script(psbt, 0, redeem, redeem_len - 1);
+  bad_accepted |= psbt_classify_input(psbt, 0, false).ownership ==
+                  PSBT_OWNERSHIP_OWNED_SAFE;
+  ret |= wally_psbt_set_input_redeem_script(psbt, 0, NULL, 0);
+  bad_accepted |= psbt_classify_input(psbt, 0, false).ownership ==
+                  PSBT_OWNERSHIP_OWNED_SAFE;
   wally_psbt_free(psbt);
 
+  if (ret != WALLY_OK) {
+    FAIL("set a bad redeem_script");
+    return;
+  }
+  if (bad_accepted) {
+    FAIL("accepted a wrong redeem script");
+    return;
+  }
   if (r.ownership != PSBT_OWNERSHIP_OWNED_SAFE) {
     FAIL("expected OWNED_SAFE");
     return;

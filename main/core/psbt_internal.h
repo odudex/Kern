@@ -12,6 +12,10 @@
  * load time against this limit, so anything registered is regenerable here. */
 #define PSBT_MAX_INNER_SCRIPT_LEN WALLY_SCRIPTSIG_MAX_LEN
 
+/* BIP-174 input field types, the keys of wally_psbt_input's psbt_fields. */
+#define PSBT_IN_REDEEM_SCRIPT 0x04
+#define PSBT_IN_WITNESS_SCRIPT 0x05
+
 typedef struct {
   uint8_t spk[34];
   size_t spk_len;
