@@ -176,11 +176,6 @@ psbt_fee_is_trusted_for_signing(const struct wally_psbt *psbt,
 KERN_WARN_UNUSED_RESULT bool
 psbt_input_is_taproot(const struct wally_psbt *psbt, size_t i);
 
-// Sum of every output's value. False when the transaction cannot be read or
-// an amount is out of range, in which case nothing about the fee is knowable.
-KERN_WARN_UNUSED_RESULT bool
-psbt_total_output_value(const struct wally_psbt *psbt, uint64_t *out);
-
 // The transaction under review, for either PSBT version. v0 carries it as a
 // global field; v2 spreads the same information across per-input and
 // per-output fields and it has to be rebuilt, which also resolves BIP-370's

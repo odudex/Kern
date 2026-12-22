@@ -97,27 +97,11 @@ static void scan_outputs(struct wally_psbt *psbt,
   }
 }
 
-/* Everything the review screen shows about outputs comes from the transaction
- * the PSBT describes, extracted from v0's global transaction or rebuilt from
- * v2's per-input and per-output fields. Either fails when the result is not a
- * valid transaction -- outputs past the supply, say. */
-static bool tx_is_buildable(struct wally_psbt *psbt) {
-  struct wally_tx *tx = psbt_tx_alloc(psbt);
-  if (!tx)
-    return false;
-  wally_tx_free(tx);
-  return true;
-}
-
 /* An output with no address form is shown as its script's hex, which only
  * reviews it while the whole script fits on the screen. */
-static bool find_unshowable_output(struct wally_psbt *psbt,
+static bool find_unshowable_output(const struct wally_tx *tx,
                                    psbt_gate_report_t *report) {
-  struct wally_tx *tx = psbt_tx_alloc(psbt);
-  if (!tx)
-    return false;
-  bool found = false;
-  for (size_t i = 0; i < tx->num_outputs && !found; i++) {
+  for (size_t i = 0; i < tx->num_outputs; i++) {
     const struct wally_tx_output *out = &tx->outputs[i];
     if (out->script_len <= PSBT_MAX_SHOWN_SCRIPT_LEN)
       continue;
@@ -127,12 +111,11 @@ static bool find_unshowable_output(struct wally_psbt *psbt,
       wally_free_string(dest);
       continue;
     }
-    found = true;
     report->unshowable_index = i;
     report->unshowable_script_len = out->script_len;
+    return true;
   }
-  wally_tx_free(tx);
-  return found;
+  return false;
 }
 
 psbt_gate_t psbt_gate_check(struct wally_psbt *psbt,
@@ -153,9 +136,20 @@ psbt_gate_t psbt_gate_check(struct wally_psbt *psbt,
 
   if (!scan.any_signable)
     return PSBT_GATE_NOTHING_SIGNABLE;
-  if (!tx_is_buildable(psbt))
+
+  /* Everything the review screen shows about outputs comes from the transaction
+   * the PSBT describes, extracted from v0's global transaction or rebuilt from
+   * v2's per-input and per-output fields. Either fails when the result is not a
+   * valid transaction -- outputs past the supply, say. */
+  struct wally_tx *tx = psbt_tx_alloc(psbt);
+  if (!tx)
     return PSBT_GATE_UNBUILDABLE_TX;
-  if (find_unshowable_output(psbt, report))
+  bool unshowable = find_unshowable_output(tx, report);
+  bool summable =
+      wally_tx_get_total_output_satoshi(tx, &report->total_output) == WALLY_OK;
+  wally_tx_free(tx);
+
+  if (unshowable)
     return PSBT_GATE_UNSHOWABLE_OUTPUT;
   /* Under NONE, SINGLE or ANYONECANPAY the parts of the transaction the
    * signature does not cover can be rewritten after it, so the review would
@@ -169,7 +163,7 @@ psbt_gate_t psbt_gate_check(struct wally_psbt *psbt,
   /* Outputs above inputs cannot happen on chain. Only decidable when every
    * input supplied an amount: a missing one counts as 0. */
   if (!amounts->missing) {
-    if (!psbt_total_output_value(psbt, &report->total_output))
+    if (!summable)
       return PSBT_GATE_UNSUMMABLE_OUTPUTS;
     if (report->total_output > amounts->total)
       return PSBT_GATE_IMPOSSIBLE_FEE;

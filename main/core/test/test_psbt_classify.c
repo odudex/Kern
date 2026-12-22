@@ -1775,45 +1775,6 @@ static void test_dust_threshold(void) {
     PASS();
 }
 
-static void test_total_output_value(void) {
-  TEST("psbt_total_output_value: sums outputs at either PSBT version");
-
-  struct wally_tx *tx = NULL;
-  if (wally_tx_init_alloc(2, 0, 1, 2, &tx) != WALLY_OK) {
-    FAIL("tx_init_alloc");
-    return;
-  }
-  uint8_t txid[32] = {0xaa};
-  wally_tx_add_raw_input(tx, txid, sizeof(txid), 0, 0xffffffff, NULL, 0, NULL,
-                         0);
-  wally_tx_add_raw_output(tx, 90000, REF_SPK_P2WPKH, sizeof(REF_SPK_P2WPKH), 0);
-  wally_tx_add_raw_output(tx, 5000, REF_SPK_P2WPKH, sizeof(REF_SPK_P2WPKH), 0);
-
-  struct wally_psbt *psbt = NULL;
-  int ret = wally_psbt_from_tx(tx, 0, 0, &psbt);
-  wally_tx_free(tx);
-  if (ret != WALLY_OK) {
-    FAIL("psbt_from_tx");
-    return;
-  }
-
-  uint64_t total = 0;
-  if (!psbt_total_output_value(psbt, &total))
-    FAIL("should read a v0 transaction");
-  else if (total != 95000)
-    FAIL("wrong v0 total");
-  else if (wally_psbt_set_version(psbt, 0, WALLY_PSBT_VERSION_2) != WALLY_OK)
-    FAIL("could not convert the fixture to v2");
-  else if (!psbt_total_output_value(psbt, &total))
-    FAIL("should read a v2 PSBT too");
-  else if (total != 95000)
-    FAIL("v2 total should match v0");
-  else
-    PASS();
-
-  wally_psbt_free(psbt);
-}
-
 /* An OWNED_SAFE single-sig fixture: p2wpkh input on the whitelisted BIP84
  * path, so the signing policy clears it with no opt-in. */
 static struct wally_psbt *make_safe_psbt(void) {
@@ -2491,8 +2452,12 @@ static void test_tr_key_path_verified(void) {
  * discarded. */
 static bool fail_mallocs;
 static bool fail_after_signing;
+/* Allocations to let through before a single one fails; -1 for none. */
+static int fail_malloc_at = -1;
 void *__real_malloc(size_t size);
 void *__wrap_malloc(size_t size) {
+  if (fail_malloc_at >= 0 && fail_malloc_at-- == 0)
+    return NULL;
   return fail_mallocs ? NULL : __real_malloc(size);
 }
 int __real_wally_psbt_signing_cache_disable(struct wally_psbt *psbt);
@@ -5506,6 +5471,83 @@ static void test_gate_order(void) {
   wally_psbt_free(psbt);
 }
 
+static void test_gate_total_output(void) {
+  TEST("psbt_gate_check: totals the outputs at either PSBT version");
+
+  struct wally_psbt *psbt =
+      make_gate_psbt(REF_SPK_P2WPKH, sizeof(REF_SPK_P2WPKH));
+  if (!psbt) {
+    FAIL("make_gate_psbt");
+    return;
+  }
+  gate_add_output(psbt, 5000, REF_SPK_P2WPKH, sizeof(REF_SPK_P2WPKH));
+  gate_case_t c;
+  gate_case_init(&c);
+  psbt_gate_report_t r;
+
+  if (gate_run(psbt, &c, &r) != PSBT_GATE_ALLOW || r.total_output != 105000)
+    FAIL("wrong v0 total");
+  else if (wally_psbt_set_version(psbt, 0, WALLY_PSBT_VERSION_2) != WALLY_OK)
+    FAIL("could not convert the fixture to v2");
+  else if (gate_run(psbt, &c, &r) != PSBT_GATE_ALLOW ||
+           r.total_output != 105000)
+    FAIL("v2 total should match v0");
+  else
+    PASS();
+  wally_psbt_free(psbt);
+}
+
+/* Whichever allocation fails, an output too long to show is never let through
+ * to the review. */
+static void test_gate_unshowable_output_out_of_memory(uint32_t version) {
+  char name[96];
+  snprintf(name, sizeof(name),
+           "psbt_gate_check v%u: an unshowable output is refused when memory "
+           "runs out",
+           (unsigned)version);
+  TEST(name);
+
+  struct wally_psbt *psbt =
+      make_gate_psbt(REF_SPK_P2WPKH, sizeof(REF_SPK_P2WPKH));
+  if (!psbt) {
+    FAIL("make_gate_psbt");
+    return;
+  }
+  if (wally_psbt_set_version(psbt, 0, version) != WALLY_OK) {
+    FAIL("set_version");
+    wally_psbt_free(psbt);
+    return;
+  }
+  uint8_t long_script[PSBT_MAX_SHOWN_SCRIPT_LEN + 1];
+  memset(long_script, 0x51, sizeof(long_script));
+  gate_add_output(psbt, 0, long_script, sizeof(long_script));
+
+  gate_case_t c;
+  gate_case_init(&c);
+  psbt_gate_report_t r;
+  psbt_gate_t gate = PSBT_GATE_ALLOW;
+  int failures = 0;
+  bool allowed = false, failed = true;
+  while (failed) {
+    fail_malloc_at = failures;
+    gate = gate_run(psbt, &c, &r);
+    failed = fail_malloc_at < 0;
+    fail_malloc_at = -1;
+    failures += failed;
+    allowed = allowed || gate == PSBT_GATE_ALLOW;
+  }
+
+  if (!failures)
+    FAIL("no allocation was made to fail");
+  else if (allowed)
+    FAIL("a failed allocation let the output through");
+  else if (gate != PSBT_GATE_UNSHOWABLE_OUTPUT)
+    FAIL("expected PSBT_GATE_UNSHOWABLE_OUTPUT with memory available");
+  else
+    PASS();
+  wally_psbt_free(psbt);
+}
+
 static void test_gate_taproot_missing_amount(void) {
   TEST("psbt_gate_check: a taproot input refuses a missing amount before the "
        "settings gates");
@@ -5686,7 +5728,6 @@ int main(void) {
   test_fee_percent();
   test_output_destination();
   test_dust_threshold();
-  test_total_output_value();
 
   printf("\n=== psbt_sign policy-gate tests ===\n\n");
 
@@ -5742,6 +5783,9 @@ int main(void) {
   test_sign_counts_reused_address();
   test_tx_alloc_rejects_bad_amount();
   test_gate_order();
+  test_gate_total_output();
+  test_gate_unshowable_output_out_of_memory(WALLY_PSBT_VERSION_0);
+  test_gate_unshowable_output_out_of_memory(WALLY_PSBT_VERSION_2);
   test_gate_taproot_missing_amount();
   test_trim_leaves_out_previous_transactions();
   test_trim_psbt_v2_in_place();
