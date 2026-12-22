@@ -20,6 +20,7 @@
 #include <wally_address.h>
 #include <wally_bip32.h>
 #include <wally_core.h>
+#include <wally_descriptor.h>
 
 static int tests_run = 0;
 static int tests_failed = 0;
@@ -195,7 +196,7 @@ static const char *TEST_MNEMONIC =
   "tpubDEPBvXvhta3pjVaKokqC3eeMQnszj9ehFaA2zD5nSdkaccwGAizu8jVB2NeSpvmP2P52M"  \
   "BoZvNCixqXRJnTyXx51FQzARR63tjxQSyP3Btw"
 
-/* Counts descriptor parses, to pin how often the boot scan parses a backup. */
+/* Counts descriptor parses, to pin how often a backup is parsed. */
 static int parse_calls;
 int __real_wally_descriptor_parse(const char *miniscript,
                                   const struct wally_map *vars_in,
@@ -230,7 +231,9 @@ static void test_common_account(void) {
 
   check("descriptor builds",
         build_wpkh("m/84'/0'/0'", descriptor, sizeof(descriptor)));
+  parse_calls = 0;
   check("encrypt", bip138_backup_encrypt(descriptor, NULL, &blob, &blob_len));
+  check("encrypting parses the descriptor once", parse_calls == 1);
   check("is container", bip138_is_container(blob, blob_len));
   check("parses", bip138_parse(blob, blob_len, &cont) == BIP138_OK);
   check("origin is stored as a recovery hint", cont.path_count == 1);
@@ -370,8 +373,11 @@ static void test_foreign_key(void) {
   uint8_t *blob = NULL;
   size_t blob_len = 0;
   char *recovered = NULL;
-  check("foreign descriptor encrypts",
+  parse_calls = 0;
+  check("other-network descriptor encrypts",
         bip138_backup_encrypt(descriptor, NULL, &blob, &blob_len));
+  check("other-network descriptor is parsed once per network",
+        parse_calls == 2);
   check("foreign backup cannot be decrypted",
         !bip138_backup_decrypt(blob, blob_len, &recovered, NULL, NULL));
   free(blob);
@@ -494,9 +500,12 @@ static void test_registry_persistence(void) {
             registry_set_label("desc_abcdefgh", "Single-sig"));
   check("persist refuses an unknown session id",
         !registry_persist("nope", "Named") && stub_saves == 0);
+  parse_calls = 0;
   check("persist promotes the entry",
         registry_persist("desc_abcdefgh", "NamedVault") && stub_saves == 1 &&
             strcmp(stub_files[0].filename, "d_1f5724f29e21361c.bip138") == 0);
+  check("persist writes the loaded descriptor without parsing it again",
+        parse_calls == 0);
   entry = registry_find_by_id("NamedVault");
   check("entry is renamed, labelled and persisted",
         entry && entry->persisted && entry->loc == STORAGE_FLASH &&
@@ -504,9 +513,16 @@ static void test_registry_persistence(void) {
             !registry_find_by_id("desc_abcdefgh"));
   check("persist refuses an already persisted entry",
         !registry_persist("NamedVault", "Other") && stub_saves == 1);
+  char *canonical = NULL;
   check("promoted backup opens with the loaded key",
         bip138_backup_decrypt(stub_files[0].data, stub_files[0].len, &recovered,
                               NULL, NULL));
+  check("and holds the entry's descriptor",
+        entry && recovered &&
+            wally_descriptor_canonicalize(entry->desc, 0, &canonical) ==
+                WALLY_OK &&
+            strcmp(recovered, canonical) == 0);
+  wally_free_string(canonical);
   free(recovered);
   registry_init(false);
   check("promoted entry survives a boot scan",
@@ -527,8 +543,13 @@ static bool encrypt_items(const char *descriptor, const bip138_item *items,
                           size_t *blob_len) {
   uint8_t keys[BIP138_KEYS_MAX * 32];
   size_t count = 0;
-  if (!bip138_keys_from_descriptor(descriptor, WALLY_NETWORK_BITCOIN_MAINNET,
-                                   keys, NULL, BIP138_KEYS_MAX, &count))
+  struct wally_descriptor *desc = NULL;
+  bool have_keys =
+      wallet_descriptor_parse(descriptor, NULL, WALLY_NETWORK_BITCOIN_MAINNET,
+                              &desc) == WALLY_OK &&
+      bip138_keys_from_descriptor(desc, keys, NULL, BIP138_KEYS_MAX, &count);
+  wally_descriptor_free(desc);
+  if (!have_keys)
     return false;
   size_t pt_len = bip138_plaintext_size(items, n_items, 0);
   size_t cap =

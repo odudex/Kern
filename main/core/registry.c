@@ -637,16 +637,12 @@ bool registry_persist(const char *id, const char *name) {
   if (registry_name_registered(name) || !alias_file_id(name, file_id))
     return false;
 
-  char *descriptor_str = NULL;
-  if (wally_descriptor_canonicalize(e->desc, 0, &descriptor_str) != WALLY_OK)
-    return false;
   uint8_t *blob = NULL;
   size_t blob_len = 0;
-  bool ok = bip138_backup_encrypt(descriptor_str, name, &blob, &blob_len) &&
+  bool ok = bip138_backup_encrypt_parsed(e->desc, name, &blob, &blob_len) &&
             storage_save_descriptor(loc, file_id, blob, blob_len,
                                     STORAGE_DESCRIPTOR_BIP138) == ESP_OK;
   free(blob);
-  wally_free_string(descriptor_str);
   if (!ok) {
     ESP_LOGE(TAG, "registering '%s' failed", name);
     return false;

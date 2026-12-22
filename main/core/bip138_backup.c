@@ -11,6 +11,7 @@
 #include <wally_bip32.h>
 #include <wally_core.h>
 #include <wally_crypto.h>
+#include <wally_descriptor.h>
 
 /* Approval mark: a vendor item whose data is HMAC-SHA256 over the descriptor
  * bytes, then a 0x00 and the alias when the backup has one, under a key
@@ -116,8 +117,10 @@ bool bip138_backup_alias_mac(const char *alias, uint8_t out[32]) {
   return ok;
 }
 
-bool bip138_backup_encrypt(const char *descriptor, const char *alias,
-                           uint8_t **blob_out, size_t *blob_len) {
+/* `descriptor` is the text of `desc`. */
+static bool encrypt_descriptor(const struct wally_descriptor *desc,
+                               const char *descriptor, const char *alias,
+                               uint8_t **blob_out, size_t *blob_len) {
   uint8_t keys[BIP138_KEYS_MAX * BIP138_KEY_LEN];
   bip138_key_origin origins[BIP138_BACKUP_MAX_PATHS];
   bip138_path paths[BIP138_BACKUP_MAX_PATHS];
@@ -125,16 +128,10 @@ bool bip138_backup_encrypt(const char *descriptor, const char *alias,
   size_t count = 0;
   size_t n_paths = 0;
 
-  if (!descriptor || !blob_out || !blob_len)
-    return false;
-  uint32_t network = wallet_wally_network();
-  if (!bip138_keys_from_descriptor(descriptor, network, keys, NULL,
-                                   BIP138_KEYS_MAX, &count))
-    network = wallet_wally_other_network(network);
-  if (!bip138_keys_from_descriptor(descriptor, network, keys, NULL,
-                                   BIP138_KEYS_MAX, &count) ||
-      !bip138_origins_from_descriptor(descriptor, network, origins,
-                                      BIP138_BACKUP_MAX_PATHS, &n_paths))
+  if (!blob_out || !blob_len ||
+      !bip138_keys_from_descriptor(desc, keys, NULL, BIP138_KEYS_MAX, &count) ||
+      !bip138_origins_from_descriptor(desc, origins, BIP138_BACKUP_MAX_PATHS,
+                                      &n_paths))
     return false;
   for (size_t i = 0; i < n_paths; i++) {
     paths[i].child = origins[i].child;
@@ -178,6 +175,32 @@ bool bip138_backup_encrypt(const char *descriptor, const char *alias,
   }
   *blob_out = blob;
   return true;
+}
+
+bool bip138_backup_encrypt(const char *descriptor, const char *alias,
+                           uint8_t **blob_out, size_t *blob_len) {
+  struct wally_descriptor *desc = NULL;
+  uint32_t network = wallet_wally_network();
+  if (!descriptor ||
+      (wallet_descriptor_parse(descriptor, NULL, network, &desc) != WALLY_OK &&
+       wallet_descriptor_parse(descriptor, NULL,
+                               wallet_wally_other_network(network),
+                               &desc) != WALLY_OK))
+    return false;
+  bool ok = encrypt_descriptor(desc, descriptor, alias, blob_out, blob_len);
+  wally_descriptor_free(desc);
+  return ok;
+}
+
+bool bip138_backup_encrypt_parsed(const struct wally_descriptor *desc,
+                                  const char *alias, uint8_t **blob_out,
+                                  size_t *blob_len) {
+  char *descriptor = NULL;
+  if (wally_descriptor_canonicalize(desc, 0, &descriptor) != WALLY_OK)
+    return false;
+  bool ok = encrypt_descriptor(desc, descriptor, alias, blob_out, blob_len);
+  wally_free_string(descriptor);
+  return ok;
 }
 
 /* --- Candidate keys: the wallet's xpub at each path, x-only --- */
