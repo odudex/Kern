@@ -142,8 +142,18 @@ static void test_whitelist_claim(const char *name, ss_script_type_t script,
   claim.whitelist.chain = 0;
   claim.whitelist.index = 0;
 
+  char path[32];
+  snprintf(path, sizeof(path), "m/%u'/0'/0'/0/0", (unsigned)purpose);
+  struct ext_key *derived = NULL;
+  if (!key_get_derived_key(path, &derived)) {
+    FAIL("key derivation failed");
+    return;
+  }
+
   expected_scripts_t out = {0};
-  if (!claim_regenerate(&claim, false, &out)) {
+  bool regenerated = claim_regenerate(&claim, derived->pub_key, &out);
+  bip32_key_free(derived);
+  if (!regenerated) {
     FAIL("claim_regenerate returned false");
     return;
   }
@@ -155,7 +165,8 @@ static void test_whitelist_claim(const char *name, ss_script_type_t script,
     FAIL("spk bytes mismatch");
     return;
   }
-  if (expect_redeem && out.redeem_len != SS_P2SH_P2WPKH_REDEEM_LEN) {
+  if (expect_redeem &&
+      out.redeem_len != SCRIPT_TEMPLATE_P2SH_P2WPKH_REDEEM_LEN) {
     FAIL("wrong redeem_len for P2SH-P2WPKH");
     return;
   }
@@ -943,7 +954,7 @@ static void test_psbt_classify_adv_mixed_script(void) {
 
   /* Attack: declare a whitelist-shaped path (84') but supply a P2PKH
    * UTXO derived from the same pubkey. The whitelist match fails
-   * (script-type mismatch on regenerate), but derive_matches_spk tries
+   * (script-type mismatch on regenerate), but the fallback tries
    * all four standard shapes and finds P2PKH(pubkey) matches → falls
    * through to OWNED_UNSAFE. Locks in: this shape is gated by
    * permissive_signing, never auto-OWNED_SAFE. */
@@ -995,7 +1006,7 @@ static void test_psbt_classify_adv_registry_depth_mismatch(void) {
   /* Register a 4-deep origin (48'/0'/0'/2') multisig descriptor, then
    * supply a keypath whose total depth equals the origin (no tail) —
    * registry_match_keypath requires exactly origin+2 components, so it
-   * must reject. fp matches but derive_matches_spk over the WSH spk
+   * must reject. fp matches but our key at that path against the WSH spk
    * does not match any of the four singlesig shapes → EXPECTED_OWNED. */
   registry_clear();
   if (!registry_add_from_string("u",
@@ -4960,7 +4971,7 @@ static const char *regen_registry_scripts(const char *desc_str,
   claim.registry.multi_index = multi_index;
   claim.registry.child_num = child_num;
 
-  if (!claim_regenerate(&claim, false, out))
+  if (!claim_regenerate(&claim, NULL, out))
     return "claim_regenerate returned false";
   return NULL;
 }
@@ -5057,7 +5068,7 @@ static void test_claim_local_wrap(void) {
         .kind = CLAIM_REGISTRY,
         .registry = {.entry = e, .multi_index = 1, .child_num = 7}};
     to_script_calls = 0;
-    bool regenerated = added && e && claim_regenerate(&claim, false, &out);
+    bool regenerated = added && e && claim_regenerate(&claim, NULL, &out);
     size_t calls = to_script_calls;
     if (!regenerated)
       FAIL("claim_regenerate failed");
@@ -5102,6 +5113,56 @@ static void test_claim_shape_prefilter(void) {
     PASS();
   wally_psbt_free(psbt);
   registry_clear();
+}
+
+/* Counts private derivations made outside key.c. */
+static size_t derivations;
+bool __real_key_get_derived_key_components(const uint32_t *path,
+                                           size_t path_depth,
+                                           struct ext_key **key_out);
+bool __wrap_key_get_derived_key_components(const uint32_t *path,
+                                           size_t path_depth,
+                                           struct ext_key **key_out) {
+  derivations++;
+  return __real_key_get_derived_key_components(path, path_depth, key_out);
+}
+
+static void test_classify_derives_once(void) {
+  static const struct {
+    const char *name;
+    struct wally_psbt *(*make)(void);
+    bool output;
+    psbt_ownership_t ownership;
+  } cases[] = {
+      {"classify: an OWNED_SAFE input costs one derivation", make_safe_psbt,
+       false, PSBT_OWNERSHIP_OWNED_SAFE},
+      {"classify: an OWNED_UNSAFE input costs one derivation", make_unsafe_psbt,
+       false, PSBT_OWNERSHIP_OWNED_UNSAFE},
+      {"classify: an EXPECTED_OWNED input costs one derivation",
+       make_expected_owned_psbt, false, PSBT_OWNERSHIP_EXPECTED_OWNED},
+      {"classify: an OWNED_SAFE output costs one derivation",
+       make_owned_output_psbt, true, PSBT_OWNERSHIP_OWNED_SAFE},
+  };
+  registry_clear();
+  for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    TEST(cases[i].name);
+    struct wally_psbt *psbt = cases[i].make();
+    if (!psbt) {
+      FAIL("fixture");
+      continue;
+    }
+    derivations = 0;
+    psbt_ownership_t ownership =
+        cases[i].output ? psbt_classify_output(psbt, 0, false).ownership
+                        : psbt_classify_input(psbt, 0, false).ownership;
+    if (ownership != cases[i].ownership)
+      FAIL("wrong ownership");
+    else if (derivations != 1)
+      FAIL("the key at the keypath was derived again");
+    else
+      PASS();
+    wally_psbt_free(psbt);
+  }
 }
 
 /* Keypaths that claim our fingerprint but list another key cannot be signed
@@ -5758,6 +5819,7 @@ int main(void) {
   test_tr_script_path_denied_input();
   test_tr_key_path_verified();
   test_claim_shape_prefilter();
+  test_classify_derives_once();
   test_bogus_keypaths_cost_nothing();
   test_restore_without_memory();
   test_known_answer_signatures();

@@ -71,17 +71,20 @@ static bool try_match_registry(const unsigned char *keypath, size_t keypath_len,
   return true;
 }
 
-PSBT_PRIVATE bool claim_regenerate(const claim_t *claim, bool is_testnet,
+/* The scripts a claim stands for. `pubkey` is our key at the claim's path, all
+ * a whitelist claim needs; a registry claim comes from its descriptor. */
+PSBT_PRIVATE bool claim_regenerate(const claim_t *claim, const uint8_t *pubkey,
                                    expected_scripts_t *out) {
   if (!claim || !out)
     return false;
   memset(out, 0, sizeof(*out));
 
   if (claim->kind == CLAIM_WHITELIST) {
-    return ss_scriptpubkey_with_redeem(
-        claim->whitelist.script, claim->whitelist.account,
-        claim->whitelist.chain, claim->whitelist.index, is_testnet, out->spk,
-        &out->spk_len, out->redeem, &out->redeem_len);
+    script_template_type_t type;
+    return script_template_for_purpose(claim->whitelist.purpose, &type) &&
+           script_template_from_pubkey(type, pubkey, EC_PUBLIC_KEY_LEN,
+                                       out->spk, &out->spk_len, out->redeem,
+                                       &out->redeem_len);
   }
 
   /* CLAIM_REGISTRY: one libwally generation, of the innermost script, then
@@ -186,7 +189,7 @@ static bool input_inner_scripts_match(const struct wally_psbt *psbt,
   return true;
 }
 
-static bool claim_matches_spk(const claim_t *claim, bool is_testnet,
+static bool claim_matches_spk(const claim_t *claim, const uint8_t *pubkey,
                               const unsigned char *target_spk,
                               size_t target_spk_len,
                               const struct wally_psbt *input_psbt,
@@ -196,8 +199,7 @@ static bool claim_matches_spk(const claim_t *claim, bool is_testnet,
                         target_spk_len))
     return false;
   expected_scripts_t exp; /* zeroed by claim_regenerate */
-  if (!claim_regenerate(claim, is_testnet, &exp) ||
-      exp.spk_len != target_spk_len ||
+  if (!claim_regenerate(claim, pubkey, &exp) || exp.spk_len != target_spk_len ||
       memcmp(exp.spk, target_spk, target_spk_len) != 0) {
     return false;
   }
@@ -206,16 +208,16 @@ static bool claim_matches_spk(const claim_t *claim, bool is_testnet,
 }
 
 static bool try_match_claim(const unsigned char *keypath, size_t keypath_len,
-                            bool is_testnet, uint32_t max_index,
-                            const unsigned char *target_spk,
+                            const uint8_t *pubkey, bool is_testnet,
+                            uint32_t max_index, const unsigned char *target_spk,
                             size_t target_spk_len,
                             const struct wally_psbt *input_psbt, size_t input_i,
                             claim_t *claim_out) {
   claim_t claim = {0};
   if (try_match_whitelist(keypath, keypath_len, is_testnet, max_index,
                           &claim) &&
-      claim_matches_spk(&claim, is_testnet, target_spk, target_spk_len,
-                        input_psbt, input_i)) {
+      claim_matches_spk(&claim, pubkey, target_spk, target_spk_len, input_psbt,
+                        input_i)) {
     *claim_out = claim;
     return true;
   }
@@ -225,7 +227,7 @@ static bool try_match_claim(const unsigned char *keypath, size_t keypath_len,
     memset(&claim, 0, sizeof(claim));
     if (!try_match_registry(keypath, keypath_len, &cursor, &claim))
       return false;
-    if (claim_matches_spk(&claim, is_testnet, target_spk, target_spk_len,
+    if (claim_matches_spk(&claim, pubkey, target_spk, target_spk_len,
                           input_psbt, input_i)) {
       *claim_out = claim;
       return true;
@@ -249,12 +251,9 @@ static void remember_raw_keypath(unsigned char *dst, size_t dst_cap,
   *dst_len = src_len;
 }
 
-/* Whether a keypath map item's key is our key at the path it gives (compressed
- * for BIP32 derivations, x-only for taproot ones). libwally signs by public
- * key, so a keypath naming any other key can never be signed for: trying
- * claims for it would only spend derivations and script generations, which a
- * PSBT padded with bogus keypaths would multiply. */
-static bool keypath_names_our_key(const struct wally_map_item *item) {
+/* Our public key at the path a keypath map item gives. */
+static bool keypath_pubkey(const struct wally_map_item *item,
+                           uint8_t pubkey[EC_PUBLIC_KEY_LEN]) {
   uint32_t path[MAX_KEYPATH_TOTAL_DEPTH];
   size_t depth = 0;
   struct ext_key *derived = NULL;
@@ -262,13 +261,22 @@ static bool keypath_names_our_key(const struct wally_map_item *item) {
                                MAX_KEYPATH_TOTAL_DEPTH) ||
       !key_get_derived_key_components(path, depth, &derived))
     return false;
-  bool match =
-      (item->key_len == EC_PUBLIC_KEY_LEN &&
-       memcmp(item->key, derived->pub_key, EC_PUBLIC_KEY_LEN) == 0) ||
-      (item->key_len == EC_XONLY_PUBLIC_KEY_LEN &&
-       memcmp(item->key, derived->pub_key + 1, EC_XONLY_PUBLIC_KEY_LEN) == 0);
+  memcpy(pubkey, derived->pub_key, EC_PUBLIC_KEY_LEN);
   bip32_key_free(derived);
-  return match;
+  return true;
+}
+
+/* Whether a keypath map item is listed under `pubkey`, our key at the path it
+ * gives (compressed for BIP32 derivations, x-only for taproot ones). libwally
+ * signs by public key, so a keypath naming any other key can never be signed
+ * for: trying claims for it would only spend script generations, which a PSBT
+ * padded with bogus keypaths would multiply. */
+static bool item_names_key(const struct wally_map_item *item,
+                           const uint8_t *pubkey) {
+  return (item->key_len == EC_PUBLIC_KEY_LEN &&
+          memcmp(item->key, pubkey, EC_PUBLIC_KEY_LEN) == 0) ||
+         (item->key_len == EC_XONLY_PUBLIC_KEY_LEN &&
+          memcmp(item->key, pubkey + 1, EC_XONLY_PUBLIC_KEY_LEN) == 0);
 }
 
 /* A keypath map value (fingerprint, then path) that names our seed and is
@@ -277,36 +285,6 @@ static bool keypath_is_candidate(const struct wally_map_item *item,
                                  const unsigned char *our_fp) {
   return item->value_len <= MAX_KEYPATH_TOTAL_DEPTH * 4 + 4 &&
          keypath_matches_fingerprint(item->value, item->value_len, our_fp);
-}
-
-/* Derive a key from raw_keypath, then check whether any of the four
- * standard spk shapes (p2pkh, p2sh-p2wpkh, p2wpkh, p2tr) over that
- * pubkey reproduces target_spk. Returns true on a match.
- *
- * Used by the classifier to distinguish OWNED_UNSAFE (fp + derive
- * verifies) from EXPECTED_OWNED (fp matches but derive doesn't reach
- * the spk — harness state). */
-static bool derive_matches_spk(const unsigned char *raw_keypath,
-                               size_t raw_keypath_len,
-                               const unsigned char *target_spk,
-                               size_t target_spk_len) {
-  if (!target_spk || target_spk_len == 0)
-    return false;
-
-  uint32_t path[MAX_KEYPATH_TOTAL_DEPTH];
-  size_t path_len = 0;
-  if (!bip32_path_from_keypath(raw_keypath, raw_keypath_len, path, &path_len,
-                               MAX_KEYPATH_TOTAL_DEPTH))
-    return false;
-
-  struct ext_key *derived = NULL;
-  if (!key_get_derived_key_components(path, path_len, &derived))
-    return false;
-
-  bool match = script_template_pubkey_matches_spk(
-      derived->pub_key, EC_PUBLIC_KEY_LEN, target_spk, target_spk_len);
-  bip32_key_free(derived);
-  return match;
 }
 
 input_ownership_t psbt_classify_input(const struct wally_psbt *psbt, size_t i,
@@ -323,6 +301,10 @@ input_ownership_t psbt_classify_input(const struct wally_psbt *psbt, size_t i,
   if (!key_get_fingerprint(our_fp))
     return result;
 
+  /* Our key at result.raw_keypath, the first path under our fingerprint. */
+  uint8_t first_pubkey[EC_PUBLIC_KEY_LEN];
+  bool first_derived = false;
+
   /* PSBT_IN_BIP32_DERIVATION, then PSBT_IN_TAP_BIP32_DERIVATION: both map a
    * public key to fp(4) | path(4*depth). Only the first carries scripts to
    * check against the claim. */
@@ -334,12 +316,18 @@ input_ownership_t psbt_classify_input(const struct wally_psbt *psbt, size_t i,
       if (!keypath_is_candidate(item, our_fp))
         continue;
 
-      claim_t claim = {0};
+      uint8_t pubkey[EC_PUBLIC_KEY_LEN];
+      bool derived = keypath_pubkey(item, pubkey);
+      if (derived && result.raw_keypath_len == 0) {
+        memcpy(first_pubkey, pubkey, sizeof(first_pubkey));
+        first_derived = true;
+      }
       remember_raw_keypath(result.raw_keypath, sizeof(result.raw_keypath),
                            &result.raw_keypath_len, item->value,
                            item->value_len);
-      if (keypath_names_our_key(item) &&
-          try_match_claim(item->value, item->value_len, is_testnet,
+      claim_t claim = {0};
+      if (derived && item_names_key(item, pubkey) &&
+          try_match_claim(item->value, item->value_len, pubkey, is_testnet,
                           SS_ADDR_INDEX_UNCAPPED, utxo_script, utxo_script_len,
                           m == 0 ? psbt : NULL, i, &claim)) {
         result.ownership = PSBT_OWNERSHIP_OWNED_SAFE;
@@ -357,8 +345,9 @@ input_ownership_t psbt_classify_input(const struct wally_psbt *psbt, size_t i,
    *                     matching settings to decide whether to allow signing.
    */
   if (result.raw_keypath_len > 0) {
-    if (derive_matches_spk(result.raw_keypath, result.raw_keypath_len,
-                           utxo_script, utxo_script_len))
+    if (first_derived &&
+        script_template_pubkey_matches_spk(first_pubkey, EC_PUBLIC_KEY_LEN,
+                                           utxo_script, utxo_script_len))
       result.ownership = PSBT_OWNERSHIP_OWNED_UNSAFE;
     else
       result.ownership = PSBT_OWNERSHIP_EXPECTED_OWNED;
@@ -418,6 +407,10 @@ output_ownership_t psbt_classify_output(const struct wally_psbt *psbt, size_t i,
   if (!key_get_fingerprint(our_fp))
     return result;
 
+  /* Our key at result.raw_keypath, the first path under our fingerprint. */
+  uint8_t first_pubkey[EC_PUBLIC_KEY_LEN];
+  bool first_derived = false;
+
   /* PSBT_OUT_BIP32_DERIVATION, then PSBT_OUT_TAP_BIP32_DERIVATION: without
    * the second, taproot change and self-transfers read as external spends. */
   const struct wally_map *maps[] = {&psbt->outputs[i].keypaths,
@@ -428,12 +421,18 @@ output_ownership_t psbt_classify_output(const struct wally_psbt *psbt, size_t i,
       if (!keypath_is_candidate(item, our_fp))
         continue;
 
-      claim_t claim = {0};
+      uint8_t pubkey[EC_PUBLIC_KEY_LEN];
+      bool derived = keypath_pubkey(item, pubkey);
+      if (derived && result.raw_keypath_len == 0) {
+        memcpy(first_pubkey, pubkey, sizeof(first_pubkey));
+        first_derived = true;
+      }
       remember_raw_keypath(result.raw_keypath, sizeof(result.raw_keypath),
                            &result.raw_keypath_len, item->value,
                            item->value_len);
-      if (keypath_names_our_key(item) &&
-          try_match_claim(item->value, item->value_len, is_testnet,
+      claim_t claim = {0};
+      if (derived && item_names_key(item, pubkey) &&
+          try_match_claim(item->value, item->value_len, pubkey, is_testnet,
                           SS_MAX_OUT_ADDR_INDEX, out_script, out_script_len,
                           NULL, 0, &claim)) {
         set_output_claim(&result, &claim, item->value, item->value_len);
@@ -446,8 +445,9 @@ output_ownership_t psbt_classify_output(const struct wally_psbt *psbt, size_t i,
    * split as the input classifier: OWNED_UNSAFE if derive verifies,
    * EXPECTED_OWNED otherwise. */
   if (result.raw_keypath_len > 0) {
-    if (derive_matches_spk(result.raw_keypath, result.raw_keypath_len,
-                           out_script, out_script_len))
+    if (first_derived &&
+        script_template_pubkey_matches_spk(first_pubkey, EC_PUBLIC_KEY_LEN,
+                                           out_script, out_script_len))
       result.ownership = PSBT_OWNERSHIP_OWNED_UNSAFE;
     else
       result.ownership = PSBT_OWNERSHIP_EXPECTED_OWNED;

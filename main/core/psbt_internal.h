@@ -34,7 +34,7 @@ static inline bool psbt_spk_is_witness_program(const unsigned char *spk,
 
 #ifdef PSBT_TESTING
 KERN_WARN_UNUSED_RESULT bool claim_regenerate(const claim_t *claim,
-                                              bool is_testnet,
+                                              const uint8_t *pubkey,
                                               expected_scripts_t *out);
 #endif
 
