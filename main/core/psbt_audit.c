@@ -150,36 +150,6 @@ bool psbt_fee_is_trusted_for_signing(const struct wally_psbt *psbt,
   return any;
 }
 
-/* 21 million BTC. libwally already rejects a transaction whose outputs exceed
- * the supply, so this only backstops a total assembled some other way -- but
- * it is what keeps the sum below from silently wrapping. */
-#define PSBT_MAX_SATOSHI (21000000ull * WALLY_SATOSHI_PER_BTC)
-
-bool psbt_total_output_value(const struct wally_psbt *psbt, uint64_t *out) {
-  if (!psbt || !out)
-    return false;
-  *out = 0;
-
-  struct wally_tx *tx = psbt_tx_alloc(psbt);
-  if (!tx)
-    return false;
-
-  uint64_t total = 0;
-  bool ok = true;
-  for (size_t i = 0; i < tx->num_outputs && ok; i++) {
-    uint64_t value = tx->outputs[i].satoshi;
-    if (value > PSBT_MAX_SATOSHI || total > PSBT_MAX_SATOSHI - value)
-      ok = false;
-    else
-      total += value;
-  }
-  wally_tx_free(tx);
-
-  if (ok)
-    *out = total;
-  return ok;
-}
-
 struct wally_tx *psbt_tx_alloc(const struct wally_psbt *psbt) {
   struct wally_tx *tx = NULL;
   if (!psbt ||
