@@ -15,7 +15,6 @@ typedef enum {
 
 #define SCRIPT_TEMPLATE_MAX_SPK_LEN 34
 #define SCRIPT_TEMPLATE_P2SH_P2WPKH_REDEEM_LEN 22
-#define SCRIPT_TEMPLATE_P2SH_P2WPKH_SPK_LEN 23
 
 /* The single-key script a BIP purpose (44, 49, 84 or 86) pays to. */
 KERN_WARN_UNUSED_RESULT bool
