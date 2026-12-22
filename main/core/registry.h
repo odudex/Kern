@@ -53,12 +53,10 @@ typedef struct {
   char label[REGISTRY_LABEL_MAX_LEN];
   storage_location_t loc;
   struct wally_descriptor *desc;
-  /* First own key: an xpub, MAX_KEYPATH_ORIGIN_DEPTH steps deep at most. */
+  /* First own key; SIZE_MAX when watch-only. */
   size_t my_key_index;
   size_t num_paths;
   registry_wrapper_t wrapper;
-  uint32_t origin_path[MAX_KEYPATH_ORIGIN_DEPTH];
-  size_t origin_path_len;
   /* Every own key, the first included, up to REGISTRY_MAX_OWN_KEYS. */
   registry_own_key_t own_keys[REGISTRY_MAX_OWN_KEYS];
   size_t num_own_keys;
@@ -134,8 +132,8 @@ registry_entry_is_descriptor(const registry_entry_t *entry,
 
 /* Watch-only (keyless) session add: registers a descriptor for address viewing
  * without requiring the loaded key's fingerprint to be present. `my_key_index`
- * is set to SIZE_MAX and the origin path is left empty. Never persisted. Takes
- * ownership of `desc`; frees it on failure. */
+ * is set to SIZE_MAX. Never persisted. Takes ownership of `desc`; frees it on
+ * failure. */
 KERN_WARN_UNUSED_RESULT bool
 registry_add_watch_only(const char *id, struct wally_descriptor *desc);
 

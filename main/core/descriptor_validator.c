@@ -644,9 +644,9 @@ verify_own_key(const struct wally_descriptor *descriptor, int key_index,
       bip32_path_parse(path_str, path, &depth, KEY_MAX_DERIVATION_DEPTH);
   wally_free_string(path_str);
   bool raw = (features & WALLY_MS_IS_RAW) != 0;
-  /* registry_add_from_string() tracks the first own key by its origin, which
-   * must parse within MAX_KEYPATH_ORIGIN_DEPTH; registry_match_keypath() needs
-   * a child path after it, which a raw key lacks. Refuse before any dialog. */
+  /* The registry matches the first own key to a PSBT keypath, which holds
+   * MAX_KEYPATH_ORIGIN_DEPTH origin steps and the child path a raw key lacks.
+   * Refuse before any dialog. */
   if (!path_ok ||
       (registry_key && (raw || depth == 0 || depth > MAX_KEYPATH_ORIGIN_DEPTH)))
     return VALIDATION_UNSUPPORTED_KEY_ORIGIN;
