@@ -800,28 +800,14 @@ void descriptor_loader_process_string_watch_only(
   char *converted = multisig_setup_to_descriptor(descriptor_str);
   const char *to_process = converted ? converted : descriptor_str;
   char *unambiguous = descriptor_to_unambiguous(to_process);
-  const char *final = unambiguous ? unambiguous : to_process;
-
-  wallet_network_t net;
-  if (!descriptor_infer_network(final, &net)) {
-    if (validation_cb) {
-      descriptor_validation_outcome_t outcome = {.result =
-                                                     VALIDATION_PARSE_ERROR};
-      validation_cb(&outcome, user_data);
-    }
-    free(unambiguous);
-    free(converted);
-    return;
-  }
-
   // Test chain keys do not tell which chain: the Network setting does
-  if (net == WALLET_NETWORK_TESTNET &&
-      settings_get_network() == WALLET_NETWORK_REGTEST)
-    net = WALLET_NETWORK_REGTEST;
-  wallet_set_watch_only(net);
+  wallet_network_t test_network =
+      settings_get_network() == WALLET_NETWORK_REGTEST ? WALLET_NETWORK_REGTEST
+                                                       : WALLET_NETWORK_TESTNET;
   session_cleanup_register(descriptor_validation_cancel);
   descriptor_validate_and_load_watch_only(
-      final, net, validation_cb, descriptor_info_confirm_wrapper, user_data);
+      unambiguous ? unambiguous : to_process, test_network, validation_cb,
+      descriptor_info_confirm_wrapper, user_data);
   free(unambiguous);
   free(converted);
 }

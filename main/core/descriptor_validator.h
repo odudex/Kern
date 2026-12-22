@@ -167,26 +167,19 @@ void descriptor_validate_and_load_persistent(
     validation_info_confirm_cb info_confirm_cb, validation_id_loc_cb id_loc_cb,
     void *user_data);
 
-/* Infer a descriptor's network by trying to parse it as mainnet, then testnet.
- * Writes the network to *network_out and returns true on success; returns false
- * if the descriptor parses on neither (xpub keys parse only on mainnet, tpub
- * only on testnet, so the result is unambiguous for extended-key descriptors).
- * Testnet stands for regtest too, whose keys are the same.
- */
-KERN_WARN_UNUSED_RESULT bool
-descriptor_infer_network(const char *descriptor_str,
-                         wallet_network_t *network_out);
-
 /* Watch-only (keyless) variant of descriptor_validate_and_load: validates and
  * loads a descriptor for address viewing without a loaded master key, and
  * refuses (VALIDATION_INTERNAL_ERROR) while one is loaded. Skips the
  * fingerprint match and xpub verification; otherwise reuses
  * the same parse/script checks, the same "Load?" info dialog (info_confirm_cb),
- * and session dedup. The caller must have set the watch-only network first (via
- * wallet_set_watch_only). On confirm the descriptor is registered watch-only.
+ * and session dedup. On confirm the descriptor is registered and watch-only
+ * mode starts (wallet_set_watch_only); the caller leaves it with
+ * wallet_clear_watch_only. The network comes from the keys: mainnet when the
+ * descriptor parses there, else `test_network`, testnet or regtest, whose keys
+ * are the same.
  */
 void descriptor_validate_and_load_watch_only(
-    const char *descriptor_str, wallet_network_t network,
+    const char *descriptor_str, wallet_network_t test_network,
     validation_complete_cb callback, validation_info_confirm_cb info_confirm_cb,
     void *user_data);
 
