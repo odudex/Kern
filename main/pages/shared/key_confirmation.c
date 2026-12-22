@@ -35,7 +35,7 @@ static void loading_timer_cb(lv_timer_t *timer) {
       return;
     }
     secp_blind_refresh();
-    registry_init(net != WALLET_NETWORK_MAINNET);
+    registry_init();
     if (success_callback)
       success_callback();
     descriptor_loader_show_rejected_notice();

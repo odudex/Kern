@@ -512,7 +512,7 @@ int main(void) {
     registry_add_from_string("session", DESC_WPKH, STORAGE_FLASH, false);
     registry_stub_reset_storage_counters();
 
-    registry_init(false);
+    registry_init();
 
     TEST("registry_init: clears session entries");
     if (registry_count() == 0) {
