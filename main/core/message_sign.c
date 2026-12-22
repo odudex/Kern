@@ -48,7 +48,7 @@ bool message_sign_parse(const char *content, parsed_sign_message_t *result) {
 
   size_t path_len = path_end - path_start;
 
-  // Copy path, replacing 'h' after digits with '\'' (key.c only accepts '\'')
+  // Copy path, writing 'h' after a digit as '\'', the form shown to the user
   char *converted_path = malloc(path_len + 1);
   if (!converted_path) {
     return false;
