@@ -33,12 +33,12 @@ typedef struct {
   validation_id_loc_cb id_loc_cb;
   void *user_data;
   descriptor_info_t info;
-  /* Keyed loads keep the parsed descriptor for registry_add_parsed. */
+  /* Kept for the registry, which takes it over. */
   struct wally_descriptor *descriptor;
   int key_index;
   char descriptor_checksum[9];
   bool watch_only;                /* keyless: skip key/xpub stages */
-  wallet_network_t watch_network; /* network for the watch-only registry add */
+  wallet_network_t watch_network; /* the descriptor's, when watch_only */
   bool psb_warn; /* purpose/script-binding warning pending after the gates */
   char psb_msg[160]; /* stashed PSB warning text (descriptor freed early) */
 } validation_context_t;
@@ -77,6 +77,29 @@ parse_descriptor_for_wallet(const char *descriptor_str,
   }
 
   ESP_LOGE(TAG, "Failed to parse descriptor: %d", ret);
+  return VALIDATION_PARSE_ERROR;
+}
+
+/* Without a key the descriptor tells the network: mainnet, else
+ * `test_network`. The hardened notation is checked last: text that does not
+ * parse may be no descriptor at all. */
+static descriptor_validation_result_t parse_descriptor_watch_only(
+    const char *descriptor_str, wallet_network_t test_network,
+    wallet_network_t *network_out, struct wally_descriptor **descriptor_out) {
+  const wallet_network_t networks[] = {WALLET_NETWORK_MAINNET, test_network};
+  for (size_t i = 0; i < 2; i++) {
+    if (wallet_descriptor_parse(descriptor_str, NULL,
+                                wallet_wally_network_of(networks[i]),
+                                descriptor_out) != WALLY_OK)
+      continue;
+    if (descriptor_text_has_uppercase_hardened(descriptor_str)) {
+      wally_descriptor_free(*descriptor_out);
+      *descriptor_out = NULL;
+      return VALIDATION_INVALID_HARDENED_NOTATION;
+    }
+    *network_out = networks[i];
+    return VALIDATION_SUCCESS;
+  }
   return VALIDATION_PARSE_ERROR;
 }
 
@@ -476,21 +499,19 @@ static void session_register_current_descriptor(void) {
     return;
   }
 
-  bool added = false;
-  if (current_ctx->watch_only) {
-    added = registry_add_watch_only(id, current_ctx->descriptor_str,
-                                    current_ctx->watch_network);
-  } else {
-    added = registry_add_parsed(id, current_ctx->descriptor,
-                                (size_t)current_ctx->key_index, STORAGE_FLASH,
-                                false);
-    current_ctx->descriptor = NULL;
-  }
+  bool added = current_ctx->watch_only
+                   ? registry_add_watch_only(id, current_ctx->descriptor)
+                   : registry_add_parsed(id, current_ctx->descriptor,
+                                         (size_t)current_ctx->key_index,
+                                         STORAGE_FLASH, false);
+  current_ctx->descriptor = NULL;
   if (!added) {
     ESP_LOGE(TAG, "Failed to load session descriptor '%s'", id);
     complete_validation(VALIDATION_INTERNAL_ERROR);
     return;
   }
+  if (current_ctx->watch_only)
+    wallet_set_watch_only(current_ctx->watch_network);
 
   char label[REGISTRY_LABEL_MAX_LEN];
   descriptor_info_policy_name(&current_ctx->info, label, sizeof(label));
@@ -711,12 +732,14 @@ static void show_keyed_info(struct wally_descriptor *descriptor,
 
 /* Shared prologue for both validate entry points: guards, context allocation,
  * descriptor copy, common callback wiring, parse, and the keyless static checks
- * (miniscript wrapper, script generatability). On success returns
+ * (miniscript wrapper, script generatability). `watch_test_network` is NULL on
+ * a keyed load, which parses for the wallet's network. On success returns
  * VALIDATION_SUCCESS with *out set to the parsed descriptor (caller owns it);
  * on failure the result is already delivered and *out is NULL. */
 static descriptor_validation_result_t
 validation_begin(const char *descriptor_str, validation_complete_cb callback,
                  validation_info_confirm_cb info_confirm_cb, void *user_data,
+                 const wallet_network_t *watch_test_network,
                  struct wally_descriptor **out) {
   *out = NULL;
   cleanup_context();
@@ -726,7 +749,8 @@ validation_begin(const char *descriptor_str, validation_complete_cb callback,
     return VALIDATION_INTERNAL_ERROR;
   }
 
-  if (descriptor_text_has_uppercase_hardened(descriptor_str)) {
+  if (!watch_test_network &&
+      descriptor_text_has_uppercase_hardened(descriptor_str)) {
     deliver_outcome(callback, user_data, VALIDATION_INVALID_HARDENED_NOTATION,
                     NULL);
     return VALIDATION_INVALID_HARDENED_NOTATION;
@@ -752,10 +776,15 @@ validation_begin(const char *descriptor_str, validation_complete_cb callback,
   current_ctx->callback = callback;
   current_ctx->info_confirm_cb = info_confirm_cb;
   current_ctx->user_data = user_data;
+  current_ctx->watch_only = watch_test_network != NULL;
 
   struct wally_descriptor *descriptor = NULL;
   descriptor_validation_result_t parse_result =
-      parse_descriptor_for_wallet(current_ctx->descriptor_str, &descriptor);
+      watch_test_network ? parse_descriptor_watch_only(
+                               current_ctx->descriptor_str, *watch_test_network,
+                               &current_ctx->watch_network, &descriptor)
+                         : parse_descriptor_for_wallet(
+                               current_ctx->descriptor_str, &descriptor);
   if (parse_result != VALIDATION_SUCCESS) {
     complete_validation(parse_result);
     return parse_result;
@@ -864,7 +893,7 @@ void descriptor_validate_and_load_persistent(
 
   struct wally_descriptor *descriptor = NULL;
   if (validation_begin(descriptor_str, callback, info_confirm_cb, user_data,
-                       &descriptor) != VALIDATION_SUCCESS)
+                       NULL, &descriptor) != VALIDATION_SUCCESS)
     return;
 
   current_ctx->confirm_cb = confirm_cb;
@@ -899,7 +928,7 @@ void descriptor_validate_and_load_persistent(
 static void watch_only_show_info(struct wally_descriptor *descriptor) {
   bool have_info = descriptor_info_extract(
       descriptor, current_ctx->descriptor_str, -1, &current_ctx->info);
-  wally_descriptor_free(descriptor);
+  current_ctx->descriptor = descriptor;
   if (!have_info) {
     complete_validation(VALIDATION_INTERNAL_ERROR);
     return;
@@ -907,30 +936,8 @@ static void watch_only_show_info(struct wally_descriptor *descriptor) {
   show_info_or_auto_confirm();
 }
 
-bool descriptor_infer_network(const char *descriptor_str,
-                              wallet_network_t *network_out) {
-  if (!descriptor_str || !network_out)
-    return false;
-  struct wally_descriptor *desc = NULL;
-  if (wallet_descriptor_parse(descriptor_str, NULL,
-                              WALLY_NETWORK_BITCOIN_MAINNET,
-                              &desc) == WALLY_OK) {
-    wally_descriptor_free(desc);
-    *network_out = WALLET_NETWORK_MAINNET;
-    return true;
-  }
-  if (wallet_descriptor_parse(descriptor_str, NULL,
-                              WALLY_NETWORK_BITCOIN_TESTNET,
-                              &desc) == WALLY_OK) {
-    wally_descriptor_free(desc);
-    *network_out = WALLET_NETWORK_TESTNET;
-    return true;
-  }
-  return false;
-}
-
 void descriptor_validate_and_load_watch_only(
-    const char *descriptor_str, wallet_network_t network,
+    const char *descriptor_str, wallet_network_t test_network,
     validation_complete_cb callback, validation_info_confirm_cb info_confirm_cb,
     void *user_data) {
   /* Watch-only skips xpub verification, so with a key loaded the views would
@@ -943,11 +950,8 @@ void descriptor_validate_and_load_watch_only(
 
   struct wally_descriptor *descriptor = NULL;
   if (validation_begin(descriptor_str, callback, info_confirm_cb, user_data,
-                       &descriptor) != VALIDATION_SUCCESS)
+                       &test_network, &descriptor) != VALIDATION_SUCCESS)
     return;
-
-  current_ctx->watch_only = true;
-  current_ctx->watch_network = network;
 
   if (!checksum_and_dedup(descriptor))
     return;

@@ -298,7 +298,7 @@ $(TARGET_FW_UPDATE): $(SRCS_FW_UPDATE) $(FW_UPDATE_SRC) $(wildcard stubs/*.h)
 # The host compiler flags the %zu session-id suffix as truncatable; the
 # firmware build carries -Wno-format for the same reason.
 $(TARGET_DESC_VALIDATOR): $(SRCS_DESC_VALIDATOR) $(DESC_VALIDATOR_SRC) $(KEY_SRC) $(REGISTRY_SRC) $(REGISTRY_PERSIST_STUB_SRC) $(DESCRIPTOR_CHECKSUM_SRC) $(DESCRIPTOR_PARSE_SRC) $(SS_SRC) $(LIBWALLY)
-	$(CC) $(CFLAGS) $(TEST_INCS) -Wno-format-truncation -o $@ $(SRCS_DESC_VALIDATOR) \
+	$(CC) $(CFLAGS) $(TEST_INCS) -Wl,--wrap=wally_descriptor_parse -Wno-format-truncation -o $@ $(SRCS_DESC_VALIDATOR) \
 		../descriptor_validator.c ../wallet.c ../descriptor_parse.c ../key.c ../registry.c $(REGISTRY_PERSIST_STUB_SRC) \
 		../descriptor_checksum.c ../descriptor_type.c ../bip32_path.c ../script_templates.c \
 		../ss_whitelist.c ../miniscript_policy.c $(LIBWALLY) -lmbedcrypto

@@ -676,31 +676,13 @@ bool registry_persist_or_add_parsed(const char *id,
   return same && (entry->persisted || registry_persist(id, id));
 }
 
-bool registry_add_watch_only(const char *id, const char *descriptor_str,
-                             wallet_network_t network) {
-  if (!id || !descriptor_str)
-    return false;
-  if (descriptor_text_has_uppercase_hardened(descriptor_str)) {
-    ESP_LOGE(TAG, "descriptor uses 'H' hardened marker (not accepted)");
-    return false;
-  }
+bool registry_add_watch_only(const char *id, struct wally_descriptor *desc) {
+  uint32_t num_paths = 0;
+  if (!id || wally_descriptor_get_num_paths(desc, &num_paths) != WALLY_OK)
+    goto fail;
   if (registry_len >= REGISTRY_MAX_ENTRIES) {
     ESP_LOGE(TAG, "registry full (%d entries)", REGISTRY_MAX_ENTRIES);
-    return false;
-  }
-
-  struct wally_descriptor *desc = NULL;
-  if (wallet_descriptor_parse(descriptor_str, NULL,
-                              wallet_wally_network_of(network),
-                              &desc) != WALLY_OK) {
-    ESP_LOGE(TAG, "failed to parse watch-only descriptor");
-    return false;
-  }
-
-  uint32_t num_paths = 0;
-  if (wally_descriptor_get_num_paths(desc, &num_paths) != WALLY_OK) {
-    wally_descriptor_free(desc);
-    return false;
+    goto fail;
   }
 
   registry_entry_t *e = &registry_entries[registry_len];
@@ -717,4 +699,8 @@ bool registry_add_watch_only(const char *id, const char *descriptor_str,
 
   ESP_LOGI(TAG, "added watch-only '%s' (%zu entries total)", id, registry_len);
   return true;
+
+fail:
+  wally_descriptor_free(desc);
+  return false;
 }

@@ -177,17 +177,37 @@ static void id_loc_cb(void (*proceed)(const char *id, storage_location_t loc,
 
 static int marker;
 
+/* Counts descriptor parses, to pin how often a load parses its text. */
+static int parse_calls;
+int __real_wally_descriptor_parse(const char *miniscript,
+                                  const struct wally_map *vars_in,
+                                  uint32_t network, uint32_t flags,
+                                  struct wally_descriptor **output);
+int __wrap_wally_descriptor_parse(const char *miniscript,
+                                  const struct wally_map *vars_in,
+                                  uint32_t network, uint32_t flags,
+                                  struct wally_descriptor **output) {
+  parse_calls++;
+  return __real_wally_descriptor_parse(miniscript, vars_in, network, flags,
+                                       output);
+}
+
 static descriptor_validation_result_t run(const char *desc) {
   capture_reset();
   descriptor_validate_and_load(desc, done_cb, warn_cb, info_cb, &marker);
   return done_result;
 }
 
-static descriptor_validation_result_t run_watch(const char *desc,
-                                                wallet_network_t net) {
+static descriptor_validation_result_t
+run_watch_on(const char *desc, wallet_network_t test_network) {
   capture_reset();
-  descriptor_validate_and_load_watch_only(desc, net, done_cb, info_cb, &marker);
+  descriptor_validate_and_load_watch_only(desc, test_network, done_cb, info_cb,
+                                          &marker);
   return done_result;
+}
+
+static descriptor_validation_result_t run_watch(const char *desc) {
+  return run_watch_on(desc, WALLET_NETWORK_TESTNET);
 }
 
 /* ---------- fixtures ---------- */
@@ -241,6 +261,11 @@ static const char *pub_at(const char *path, bool xonly) {
   bip32_key_free(k);
   return slot;
 }
+
+#define FOREIGN_TPUB_DESC                                                      \
+  "wpkh([58b7f8dc/84'/1'/0']"                                                  \
+  "tpubDEPBvXvhta3pjVaKokqC3eeMQnszj9ehFaA2zD5nSdkaccwGAizu8jVB2NeSpvmP2P52M"  \
+  "BoZvNCixqXRJnTyXx51FQzARR63tjxQSyP3Btw/0/*)"
 
 /* Captured while a key is loaded, for the keyless watch-only stage. */
 static char X84_0[120], X84_1[120], X86_0[120], X86_1[120];
@@ -1064,19 +1089,6 @@ static void test_network(void) {
   check("tpub descriptor on a mainnet wallet is a network mismatch",
         run(testnet_desc) == VALIDATION_NETWORK_MISMATCH);
 
-  wallet_network_t net = WALLET_NETWORK_MAINNET;
-  check("infer network: xpub is mainnet",
-        descriptor_infer_network(wpkh84(), &net) &&
-            net == WALLET_NETWORK_MAINNET);
-  check("infer network: tpub is testnet",
-        descriptor_infer_network(testnet_desc, &net) &&
-            net == WALLET_NETWORK_TESTNET);
-  check("infer network: garbage fails",
-        !descriptor_infer_network("wpkh(nope)", &net));
-  check("infer network: NULL args fail",
-        !descriptor_infer_network(NULL, &net) &&
-            !descriptor_infer_network(wpkh84(), NULL));
-
   const char *mainnet_desc = wpkh84();
   char *address = NULL;
   check("wallet switches to regtest",
@@ -1228,23 +1240,97 @@ static void test_generation_guard(void) {
   registry_clear();
 }
 
+/* The network of a watch-only load comes from its keys. */
+static void test_watch_only_network(const char *mainnet_desc) {
+  static const struct {
+    const char *name;
+    const char *desc; /* NULL for mainnet_desc */
+    wallet_network_t test_network, expected;
+    int parses;
+    const char *hrp;
+  } cases[] = {
+      {"xpub is mainnet", NULL, WALLET_NETWORK_TESTNET, WALLET_NETWORK_MAINNET,
+       1, "bc1"},
+      {"xpub is mainnet under the regtest setting", NULL,
+       WALLET_NETWORK_REGTEST, WALLET_NETWORK_MAINNET, 1, "bc1"},
+      {"tpub is testnet", FOREIGN_TPUB_DESC, WALLET_NETWORK_TESTNET,
+       WALLET_NETWORK_TESTNET, 2, "tb1"},
+      {"tpub is regtest under the regtest setting", FOREIGN_TPUB_DESC,
+       WALLET_NETWORK_REGTEST, WALLET_NETWORK_REGTEST, 2, "bcrt1"},
+  };
+  for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    const char *desc = cases[i].desc ? cases[i].desc : mainnet_desc;
+    char name[96];
+    char *address = NULL;
+    wallet_clear_watch_only();
+    parse_calls = 0;
+    bool loaded =
+        run_watch_on(desc, cases[i].test_network) == VALIDATION_SUCCESS &&
+        registry_count() == 1;
+    snprintf(name, sizeof(name), "watch-only: %s", cases[i].name);
+    check(name, loaded && wallet_is_watch_only() &&
+                    wallet_get_network() == cases[i].expected &&
+                    wally_descriptor_to_address(registry_get(0)->desc, 0, 0, 0,
+                                                0, &address) == WALLY_OK &&
+                    strncmp(address, cases[i].hrp, strlen(cases[i].hrp)) == 0);
+    snprintf(name, sizeof(name),
+             "watch-only: %s, parsed once per network tried", cases[i].name);
+    check(name, parse_calls == cases[i].parses);
+    wally_free_string(address);
+  }
+  wallet_clear_watch_only();
+  check("watch-only: garbage is a parse error outside watch-only mode",
+        run_watch("wpkh(nope)") == VALIDATION_PARSE_ERROR &&
+            !wallet_is_watch_only() && registry_count() == 0);
+}
+
+/* A load that does not finish leaves the wallet's mode and network alone. */
+static void test_watch_only_unfinished(const char *mainnet_desc) {
+  wallet_set_watch_only(WALLET_NETWORK_REGTEST);
+  wallet_clear_watch_only();
+
+  check("watch-only: a rejected load does not enter watch-only mode",
+        run_watch(descf("tr(" XONLY_G ",pk([cafebabe/86'/0'/0']%s/0/*))",
+                        X86_0)) == VALIDATION_TR_INTERNAL_NOT_UNSPENDABLE &&
+            !wallet_is_watch_only() &&
+            wallet_get_network() == WALLET_NETWORK_REGTEST);
+
+  capture_reset();
+  info_answer = false;
+  descriptor_validate_and_load_watch_only(mainnet_desc, WALLET_NETWORK_TESTNET,
+                                          done_cb, info_cb, NULL);
+  check("watch-only: a declined load does not enter watch-only mode",
+        done_result == VALIDATION_USER_DECLINED && !wallet_is_watch_only() &&
+            wallet_get_network() == WALLET_NETWORK_REGTEST);
+
+  capture_reset();
+  info_auto = false;
+  descriptor_validate_and_load_watch_only(mainnet_desc, WALLET_NETWORK_TESTNET,
+                                          done_cb, info_cb, NULL);
+  descriptor_validation_cancel();
+  check("watch-only: a canceled load does not enter watch-only mode",
+        info_calls == 1 && done_calls == 0 && !wallet_is_watch_only() &&
+            wallet_get_network() == WALLET_NETWORK_REGTEST);
+}
+
 static void test_watch_only(void) {
   registry_clear();
   const char *foreign = descf("wpkh([deadbeef/84'/0'/0']%s/0/*)", X84_0);
   check("watch-only refused while a key is loaded",
-        run_watch(foreign, WALLET_NETWORK_MAINNET) ==
-                VALIDATION_INTERNAL_ERROR &&
-            info_calls == 0 && registry_count() == 0);
+        run_watch(foreign) == VALIDATION_INTERNAL_ERROR && info_calls == 0 &&
+            registry_count() == 0 && !wallet_is_watch_only());
 
   key_unload();
   wallet_cleanup();
-  wallet_set_watch_only(WALLET_NETWORK_MAINNET);
 
   check("keyed validation without a key is an internal error",
         run(foreign) == VALIDATION_INTERNAL_ERROR);
 
+  test_watch_only_network(foreign);
+  test_watch_only_unfinished(foreign);
+
   check("watch-only loads a foreign descriptor",
-        run_watch(foreign, WALLET_NETWORK_MAINNET) == VALIDATION_SUCCESS);
+        run_watch(foreign) == VALIDATION_SUCCESS);
   check("watch-only success leaves registry_id empty",
         done_registry_id[0] == '\0');
   check("watch-only info dialog shown", info_calls == 1);
@@ -1254,16 +1340,14 @@ static void test_watch_only(void) {
   check("watch-only entry labelled with its script type",
         registry_has_label("Single-sig (wpkh)"));
 
-  check("watch-only dedup",
-        run_watch(foreign, WALLET_NETWORK_MAINNET) == VALIDATION_DUPLICATE);
+  check("watch-only dedup", run_watch(foreign) == VALIDATION_DUPLICATE);
   check("watch-only dedup ignores the key origin",
-        run_watch(descf("wpkh(%s/0/*)", X84_0), WALLET_NETWORK_MAINNET) ==
-            VALIDATION_DUPLICATE);
+        run_watch(descf("wpkh(%s/0/*)", X84_0)) == VALIDATION_DUPLICATE);
 
   capture_reset();
   info_answer = false;
   descriptor_validate_and_load_watch_only(
-      descf("wpkh([deadbeef/84'/0'/1']%s/0/*)", X84_1), WALLET_NETWORK_MAINNET,
+      descf("wpkh([deadbeef/84'/0'/1']%s/0/*)", X84_1), WALLET_NETWORK_TESTNET,
       done_cb, info_cb, NULL);
   check("watch-only decline",
         done_result == VALIDATION_USER_DECLINED && registry_count() == 1);
@@ -1272,30 +1356,30 @@ static void test_watch_only(void) {
       descf("tr([deadbeef/86'/0'/1']%s/0/*,pk([cafebabe/86'/0'/0']%s/0/*))",
             X86_1, X86_0);
   check("watch-only cannot classify an external key-path",
-        run_watch(tr_ext, WALLET_NETWORK_MAINNET) == VALIDATION_SUCCESS &&
+        run_watch(tr_ext) == VALIDATION_SUCCESS &&
             info_seen.tr_keypath == TR_KEYPATH_NONE);
 
   const char *tr_nums =
       descf("tr(" NUMS_H ",pk([cafebabe/86'/0'/0']%s/0/*))", X86_0);
   check("watch-only still recognises a NUMS key-path",
-        run_watch(tr_nums, WALLET_NETWORK_MAINNET) == VALIDATION_SUCCESS &&
+        run_watch(tr_nums) == VALIDATION_SUCCESS &&
             info_seen.tr_keypath == TR_KEYPATH_NUMS);
 
   const char *tr_bare =
       descf("tr(" XONLY_G ",pk([cafebabe/86'/0'/0']%s/0/*))", X86_0);
   check("watch-only keeps the structural taproot gate",
-        run_watch(tr_bare, WALLET_NETWORK_MAINNET) ==
-            VALIDATION_TR_INTERNAL_NOT_UNSPENDABLE);
+        run_watch(tr_bare) == VALIDATION_TR_INTERNAL_NOT_UNSPENDABLE);
 
   char buf[8192];
   check("watch-only rejects more keys than letter IDs",
-        run_watch(tr_multi_a(buf, sizeof(buf), DESCRIPTOR_INFO_MAX_KEYS + 1),
-                  WALLET_NETWORK_MAINNET) == VALIDATION_TOO_MANY_KEYS);
+        run_watch(tr_multi_a(buf, sizeof(buf), DESCRIPTOR_INFO_MAX_KEYS + 1)) ==
+            VALIDATION_TOO_MANY_KEYS);
 
   check("watch-only hardened notation gate",
-        run_watch(descf("wpkh([deadbeef/84H/0H/0H]%s/0/*)", X84_0),
-                  WALLET_NETWORK_MAINNET) ==
+        run_watch(descf("wpkh([deadbeef/84H/0H/0H]%s/0/*)", X84_0)) ==
             VALIDATION_INVALID_HARDENED_NOTATION);
+  check("watch-only text with an H that is no descriptor is a parse error",
+        run_watch("m/84H/0H/0H") == VALIDATION_PARSE_ERROR);
 
   wallet_clear_watch_only();
   check("clearing watch-only empties the session", registry_count() == 0);

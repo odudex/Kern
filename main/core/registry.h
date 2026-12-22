@@ -134,10 +134,10 @@ registry_entry_is_descriptor(const registry_entry_t *entry,
 
 /* Watch-only (keyless) session add: registers a descriptor for address viewing
  * without requiring the loaded key's fingerprint to be present. `my_key_index`
- * is set to SIZE_MAX and the origin path is left empty. Never persisted. */
-KERN_WARN_UNUSED_RESULT bool registry_add_watch_only(const char *id,
-                                                     const char *descriptor_str,
-                                                     wallet_network_t network);
+ * is set to SIZE_MAX and the origin path is left empty. Never persisted. Takes
+ * ownership of `desc`; frees it on failure. */
+KERN_WARN_UNUSED_RESULT bool
+registry_add_watch_only(const char *id, struct wally_descriptor *desc);
 
 /* Look up whether a descriptor paying the same scripts as `desc` is already
  * loaded in the in-memory session registry, and write its session id to
