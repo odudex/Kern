@@ -65,11 +65,6 @@ KERN_WARN_UNUSED_RESULT bool ss_keypath_is_whitelisted(const ss_keypath_t *kp,
                                                        bool is_testnet,
                                                        uint32_t max_index);
 
-KERN_WARN_UNUSED_RESULT bool ss_scriptpubkey(ss_script_type_t script,
-                                             uint32_t account, uint32_t chain,
-                                             uint32_t index, bool is_testnet,
-                                             uint8_t *out, size_t *out_len);
-
 /* One single-sig chain, m/purpose'/coin'/account'/chain, held as a public
  * key: each index then costs one public derivation instead of five private
  * ones from the master. */
@@ -85,20 +80,12 @@ KERN_WARN_UNUSED_RESULT bool ss_chain_open(ss_script_type_t script,
 KERN_WARN_UNUSED_RESULT bool ss_chain_scriptpubkey(const ss_chain_t *c,
                                                    uint32_t index, uint8_t *out,
                                                    size_t *out_len);
+/* Any address ss_chain_address writes, with its NUL. */
+#define SS_ADDRESS_MAX_LEN 75
 KERN_WARN_UNUSED_RESULT bool ss_chain_address(const ss_chain_t *c,
                                               uint32_t index, char *out,
                                               size_t out_len);
 void ss_chain_close(ss_chain_t *c);
-
-/* Maximum buffer size for ss_address output (covers all script types + null).
- */
-#define SS_ADDRESS_MAX_LEN 75
-
-KERN_WARN_UNUSED_RESULT bool ss_address(ss_script_type_t script,
-                                        uint32_t account, uint32_t chain,
-                                        uint32_t index, bool is_testnet,
-                                        char *address_out,
-                                        size_t address_out_len);
 
 /*
  * Inspects a parsed descriptor's outer script type (via canonicalisation)

@@ -99,66 +99,6 @@ static script_template_type_t ss_template_for_script(ss_script_type_t script) {
   return type;
 }
 
-static bool ss_derive_key(ss_script_type_t script, uint32_t account,
-                          uint32_t chain, uint32_t index, bool is_testnet,
-                          struct ext_key **key_out) {
-  uint32_t purpose = ss_purpose_for_script(script);
-  if (purpose == 0)
-    return false;
-
-  uint32_t path[] = {
-      BIP32_PATH_HARDENED | purpose,
-      BIP32_PATH_HARDENED | (is_testnet ? 1u : 0u),
-      BIP32_PATH_HARDENED | account,
-      chain,
-      index,
-  };
-
-  return key_get_derived_key_components(path, sizeof(path) / sizeof(path[0]),
-                                        key_out);
-}
-
-bool ss_scriptpubkey(ss_script_type_t script, uint32_t account, uint32_t chain,
-                     uint32_t index, bool is_testnet, uint8_t *out,
-                     size_t *out_len) {
-  if (!out || !out_len)
-    return false;
-
-  struct ext_key *derived_key = NULL;
-  if (!ss_derive_key(script, account, chain, index, is_testnet, &derived_key))
-    return false;
-
-  bool ok = script_template_from_pubkey(ss_template_for_script(script),
-                                        derived_key->pub_key, EC_PUBLIC_KEY_LEN,
-                                        out, out_len, NULL, NULL);
-  bip32_key_free(derived_key);
-  return ok;
-}
-
-bool ss_address(ss_script_type_t script, uint32_t account, uint32_t chain,
-                uint32_t index, bool is_testnet, char *address_out,
-                size_t address_out_len) {
-  uint8_t spk[34];
-  size_t spk_len = 0;
-  if (!ss_scriptpubkey(script, account, chain, index, is_testnet, spk,
-                       &spk_len))
-    return false;
-
-  char *alloc = script_template_address_from_spk(spk, spk_len, is_testnet);
-  if (!alloc)
-    return false;
-
-  size_t len = strlen(alloc);
-  if (len + 1 > address_out_len) {
-    wally_free_string(alloc);
-    return false;
-  }
-
-  memcpy(address_out, alloc, len + 1);
-  wally_free_string(alloc);
-  return true;
-}
-
 bool ss_chain_open(ss_script_type_t script, uint32_t account, uint32_t chain,
                    bool is_testnet, ss_chain_t *out) {
   if (!out)
