@@ -273,7 +273,7 @@ int main(int argc, char *argv[]) {
                                "abandon about",
                                NULL, true));
   CHECK(wallet_init(WALLET_NETWORK_TESTNET));
-  registry_init(true);
+  registry_init();
   home_page_create(screen);
   home_page_show();
   capture("home");

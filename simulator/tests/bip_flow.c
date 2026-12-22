@@ -115,7 +115,7 @@ static void load_key_on(unsigned seed, wallet_network_t network) {
   wallet_unload();
   assert(key_load_from_mnemonic(mnemonics[seed], NULL, testnet));
   assert(wallet_init(network));
-  registry_init(testnet);
+  registry_init();
 }
 
 static void load_key(unsigned seed) {

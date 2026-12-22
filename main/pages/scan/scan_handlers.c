@@ -98,7 +98,7 @@ static void mnemonic_confirm_cb(bool confirmed, void *user_data) {
   }
 
   secp_blind_refresh();
-  registry_init(net != WALLET_NETWORK_MAINNET);
+  registry_init();
 
   SECURE_FREE_STRING(scan_ctx.scanned_mnemonic);
 

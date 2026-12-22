@@ -229,8 +229,7 @@ static void registry_init_scan(void) {
   storage_free_file_list(files, count);
 }
 
-void registry_init(bool is_testnet) {
-  (void)is_testnet;
+void registry_init(void) {
   registry_clear();
   registry_rejected = 0;
   registry_init_scan();

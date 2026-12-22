@@ -147,7 +147,7 @@ registry_session_has_duplicate_scripts(const struct wally_descriptor *desc,
 
 void registry_clear(void);
 /* Clears the session and registers every flash backup the loaded key opens. */
-void registry_init(bool is_testnet);
+void registry_init(void);
 /* Backups registered on this device that the last registry_init skipped
  * because they no longer pass keyed validation (other-network ones aside). */
 KERN_WARN_UNUSED_RESULT size_t registry_rejected_count(void);

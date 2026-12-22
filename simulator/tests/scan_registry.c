@@ -78,7 +78,7 @@ static void load_key(unsigned seed, wallet_network_t network) {
   assert(key_load_from_mnemonic(mnemonics[seed], NULL,
                                 network == WALLET_NETWORK_TESTNET));
   assert(wallet_init(network));
-  registry_init(network == WALLET_NETWORK_TESTNET);
+  registry_init();
 }
 
 static void add_descriptor(const char *id, unsigned account, bool persist) {

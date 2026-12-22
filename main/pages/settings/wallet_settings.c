@@ -85,7 +85,7 @@ static bool reinit_wallet(void) {
     return false;
   }
   secp_blind_refresh();
-  registry_init(s.selected_network != WALLET_NETWORK_MAINNET);
+  registry_init();
   g_settings_applied = true;
   descriptor_loader_show_rejected_notice();
   return true;
