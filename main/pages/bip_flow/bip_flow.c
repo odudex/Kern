@@ -554,6 +554,16 @@ static bool alias_is_printable(const char *alias) {
   return alias[0] != '\0';
 }
 
+static bool entry_pays_descriptor(const registry_entry_t *entry,
+                                  const char *descriptor) {
+  struct wally_descriptor *parsed = NULL;
+  bool same = wallet_descriptor_parse(descriptor, NULL, wallet_wally_network(),
+                                      &parsed) == WALLY_OK &&
+              registry_entry_is_descriptor(entry, parsed);
+  wally_descriptor_free(parsed);
+  return same;
+}
+
 // Registers `descriptor` under the request's alias, which `entry` already
 // holds when not NULL: a stored alias is taken, a session one may be
 // registered again with its own descriptor
@@ -561,7 +571,7 @@ static void register_descriptor(const registry_entry_t *entry,
                                 const char *descriptor) {
   const char *alias = ctx.request->body.register_descriptor.descriptor_alias;
   if (entry &&
-      (entry->persisted || !registry_entry_is_descriptor(entry, descriptor))) {
+      (entry->persisted || !entry_pays_descriptor(entry, descriptor))) {
     show_alias_taken_error();
     return;
   }
@@ -643,7 +653,7 @@ static uint8_t resolve_descriptor(const char *alias,
                      : BIP377_RESPONSE_ERROR_MALFORMED_REQUEST;
   }
   if (by_alias) {
-    bool same = registry_entry_is_descriptor(by_alias, descriptor);
+    bool same = registry_entry_is_descriptor(by_alias, parsed);
     wally_descriptor_free(parsed);
     free(descriptor);
     if (!same)

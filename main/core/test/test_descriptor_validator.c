@@ -14,6 +14,7 @@
 #include "../registry.h"
 #include "../storage.h"
 #include "../wallet.h"
+#include "descriptor_helpers.h"
 #include "esp_err.h"
 #include <stdarg.h>
 #include <stdbool.h>
@@ -1208,7 +1209,7 @@ static void test_generation_guard(void) {
   check("stale confirmation from the abandoned flow is ignored",
         done_calls == 1 && registry_count() == 1);
   check("abandoned descriptor was never registered",
-        !registry_entry_is_descriptor(registry_get(0), wpkh84()));
+        !registry_entry_is_text(registry_get(0), wpkh84()));
 
   capture_reset();
   info_auto = false;

@@ -64,6 +64,19 @@ bool __wrap_qr_viewer_page_create_with_binary(lv_obj_t *parent,
       parent, data, len, hex, density_divisor, title, return_cb);
 }
 
+static unsigned parses;
+int __real_wallet_descriptor_parse(const char *descriptor,
+                                   const struct wally_map *vars,
+                                   uint32_t network,
+                                   struct wally_descriptor **output);
+int __wrap_wallet_descriptor_parse(const char *descriptor,
+                                   const struct wally_map *vars,
+                                   uint32_t network,
+                                   struct wally_descriptor **output) {
+  parses++;
+  return __real_wallet_descriptor_parse(descriptor, vars, network, output);
+}
+
 static void cleanup(void) {
   wallet_unload();
   assert(storage_wipe_flash() == ESP_OK);
@@ -331,6 +344,14 @@ static void test_loaded_descriptor(const char *own, const char *foreign) {
   expect_error(BIP377_RESPONSE_ERROR_USER_DECLINED);
   finish();
   puts("PASS: cancelling address verification answers user declined");
+
+  parses = 0;
+  start_verify("mine", own);
+  assert(parses == 1);
+  approve_address("mine receive #0");
+  expect_address(mine);
+  finish();
+  puts("PASS: a registered alias takes its own descriptor, parsed once");
 
   start_verify("mine", foreign);
   expect_error(BIP377_RESPONSE_ERROR_MALFORMED_REQUEST);

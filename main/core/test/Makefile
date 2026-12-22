@@ -56,7 +56,7 @@ LIBWALLY = libwally.a
 
 # Headers outside main/core that the tests compile, over-approximated: a full
 # rebuild takes seconds.
-COMMON_H = ../../utils/attributes.h $(shell find stubs $(SIM_STUBS_INC) -name '*.h') \
+COMMON_H = descriptor_helpers.h ../../utils/attributes.h $(shell find stubs $(SIM_STUBS_INC) -name '*.h') \
 	$(SIM_SDKCONFIG_INC)/sdkconfig.h \
 	$(DEFLATE_DIR)/deflate_codec.h $(SD_CARD_INC)/sd_card.h \
 	$(wildcard $(BIP138_DIR)/include/*.h $(BIP138_DIR)/src/*.h)

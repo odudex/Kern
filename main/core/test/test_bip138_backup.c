@@ -11,6 +11,7 @@
 #include "../registry.h"
 #include "../storage.h"
 #include "../wallet.h"
+#include "descriptor_helpers.h"
 #include "esp_err.h"
 #include <bip138.h>
 #include <stdbool.h>
@@ -453,7 +454,7 @@ static void test_registry_persistence(void) {
   check("stored container opens with the loaded key",
         bip138_backup_decrypt(stub_files[0].data, stub_files[0].len, &recovered,
                               NULL, NULL) &&
-            registry_entry_is_descriptor(registry_get(0), recovered));
+            registry_entry_is_text(registry_get(0), recovered));
   free(recovered);
 
   parse_calls = 0;

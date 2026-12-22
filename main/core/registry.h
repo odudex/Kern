@@ -126,11 +126,11 @@ KERN_WARN_UNUSED_RESULT bool registry_name_registered(const char *name);
  * failure leaves the registration intact. */
 KERN_WARN_UNUSED_RESULT bool registry_unregister(const char *alias);
 
-/* True when `entry` pays the same scripts as `descriptor_str` (see
+/* True when `entry` pays the same scripts as `desc` (see
  * registry_session_has_duplicate_scripts). */
 KERN_WARN_UNUSED_RESULT bool
 registry_entry_is_descriptor(const registry_entry_t *entry,
-                             const char *descriptor_str);
+                             const struct wally_descriptor *desc);
 
 /* Watch-only (keyless) session add: registers a descriptor for address viewing
  * without requiring the loaded key's fingerprint to be present. `my_key_index`
