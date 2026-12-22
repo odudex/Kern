@@ -517,23 +517,6 @@ bool registry_add_parsed(const char *id, struct wally_descriptor *desc,
       key_index >= num_keys)
     goto fail;
 
-  char *path_str = NULL;
-  uint32_t origin_path[MAX_KEYPATH_ORIGIN_DEPTH];
-  size_t origin_path_len = 0;
-  if (wally_descriptor_get_key_origin_path_str(desc, (uint32_t)key_index,
-                                               &path_str) != WALLY_OK ||
-      !path_str) {
-    ESP_LOGE(TAG, "failed to get origin path for key %zu", key_index);
-    goto fail;
-  }
-  bool path_ok = bip32_path_parse(path_str, origin_path, &origin_path_len,
-                                  MAX_KEYPATH_ORIGIN_DEPTH);
-  wally_free_string(path_str);
-  if (!path_ok) {
-    ESP_LOGE(TAG, "failed to parse origin path for key %zu", key_index);
-    goto fail;
-  }
-
   uint32_t num_paths = 0;
   if (wally_descriptor_get_num_paths(desc, &num_paths) != WALLY_OK)
     goto fail;
@@ -545,8 +528,6 @@ bool registry_add_parsed(const char *id, struct wally_descriptor *desc,
   e->desc = desc;
   e->my_key_index = key_index;
   e->num_paths = (size_t)num_paths;
-  e->origin_path_len = origin_path_len;
-  memcpy(e->origin_path, origin_path, origin_path_len * sizeof(uint32_t));
   e->wrapper = registry_descriptor_wrapper(desc);
   collect_own_keys(e, wallet_fp, num_keys);
   set_script_id(e);
@@ -684,7 +665,6 @@ bool registry_add_watch_only(const char *id, struct wally_descriptor *desc) {
   e->desc = desc;
   e->my_key_index = SIZE_MAX; // no key in watch-only mode
   e->num_paths = (size_t)num_paths;
-  e->origin_path_len = 0;
   e->wrapper = registry_descriptor_wrapper(desc);
   set_script_id(e);
   registry_len++;
