@@ -118,39 +118,21 @@ static bool ss_derive_key(ss_script_type_t script, uint32_t account,
                                         key_out);
 }
 
-static bool ss_scriptpubkey_common(ss_script_type_t script, uint32_t account,
-                                   uint32_t chain, uint32_t index,
-                                   bool is_testnet, uint8_t *spk_out,
-                                   size_t *spk_len, uint8_t *redeem_out,
-                                   size_t *redeem_len) {
-  if (!spk_out || !spk_len)
+bool ss_scriptpubkey(ss_script_type_t script, uint32_t account, uint32_t chain,
+                     uint32_t index, bool is_testnet, uint8_t *out,
+                     size_t *out_len) {
+  if (!out || !out_len)
     return false;
 
   struct ext_key *derived_key = NULL;
   if (!ss_derive_key(script, account, chain, index, is_testnet, &derived_key))
     return false;
 
-  bool ok = script_template_from_pubkey(
-      ss_template_for_script(script), derived_key->pub_key, EC_PUBLIC_KEY_LEN,
-      spk_out, spk_len, redeem_out, redeem_len);
+  bool ok = script_template_from_pubkey(ss_template_for_script(script),
+                                        derived_key->pub_key, EC_PUBLIC_KEY_LEN,
+                                        out, out_len, NULL, NULL);
   bip32_key_free(derived_key);
   return ok;
-}
-
-bool ss_scriptpubkey(ss_script_type_t script, uint32_t account, uint32_t chain,
-                     uint32_t index, bool is_testnet, uint8_t *out,
-                     size_t *out_len) {
-  return ss_scriptpubkey_common(script, account, chain, index, is_testnet, out,
-                                out_len, NULL, NULL);
-}
-
-bool ss_scriptpubkey_with_redeem(ss_script_type_t script, uint32_t account,
-                                 uint32_t chain, uint32_t index,
-                                 bool is_testnet, uint8_t *spk_out,
-                                 size_t *spk_len, uint8_t *redeem_out,
-                                 size_t *redeem_len) {
-  return ss_scriptpubkey_common(script, account, chain, index, is_testnet,
-                                spk_out, spk_len, redeem_out, redeem_len);
 }
 
 bool ss_address(ss_script_type_t script, uint32_t account, uint32_t chain,
