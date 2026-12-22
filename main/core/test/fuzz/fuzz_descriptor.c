@@ -4,6 +4,7 @@
 #include "core/key.h"
 #include "core/miniscript_policy.h"
 #include "core/registry.h"
+#include "core/test/descriptor_helpers.h"
 #include "core/wallet.h"
 #include "fuzz.h"
 #include <stdbool.h>
@@ -43,7 +44,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
   registry_clear();
   sink += registry_add_from_string("f", text, STORAGE_FLASH, false);
   if (registry_count())
-    sink += registry_entry_is_descriptor(registry_get(0), text);
+    sink += registry_entry_is_text(registry_get(0), text);
   registry_clear();
   sink += descriptor_validate_keyed(text, NULL);
 
