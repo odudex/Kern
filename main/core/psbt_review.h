@@ -7,13 +7,16 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* Per-input and per-output ownership classification, taken once per review and
- * shared by the sign-policy gate and the review model builder. */
+/* Per-input and per-output ownership classification and the audit of the input
+ * amounts, taken once per review and shared by the sign-policy gate and the
+ * review model builder. */
 typedef struct {
   input_ownership_t *inputs;
   output_ownership_t *outputs;
   size_t num_inputs;
   size_t num_outputs;
+  psbt_amount_audit_t amounts;
+  uint64_t *values; /* each input's resolved amount */
 } psbt_owners_t;
 
 typedef enum {
@@ -75,8 +78,8 @@ typedef struct {
   bool fee_trusted;
 } psbt_review_t;
 
-/* Classify every input and output of `psbt`. On success caller must release
- * with psbt_review_free_owners(). */
+/* Classify every input and output of `psbt` and audit its amounts. On success
+ * caller must release with psbt_review_free_owners(). */
 KERN_WARN_UNUSED_RESULT bool
 psbt_review_classify_owners(const struct wally_psbt *psbt, bool is_testnet,
                             psbt_owners_t *out);

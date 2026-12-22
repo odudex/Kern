@@ -1407,7 +1407,7 @@ static void test_amount_audit_mixed(void) {
   wally_psbt_set_input_utxo(psbt, 0, prev);
 
   psbt_amount_audit_t audit;
-  psbt_audit_input_amounts(psbt, &audit);
+  psbt_audit_input_amounts(psbt, &audit, NULL);
   if (!psbt_amounts_are_proven(&audit)) {
     FAIL("single proven input not reported as proven");
     wally_psbt_free(psbt);
@@ -1438,7 +1438,7 @@ static void test_amount_audit_mixed(void) {
   wally_psbt_set_input_witness_utxo(two, 1, utxo);
   wally_tx_output_free(utxo);
 
-  psbt_audit_input_amounts(two, &audit);
+  psbt_audit_input_amounts(two, &audit, NULL);
   if (audit.num_inputs != 2 || audit.proven != 1 || audit.asserted != 1)
     FAIL("wrong audit counts");
   else if (psbt_amounts_are_proven(&audit))
@@ -1466,14 +1466,14 @@ static void test_fee_trust_by_input_count(void) {
   }
 
   psbt_amount_audit_t audit;
-  psbt_audit_input_amounts(psbt, &audit);
+  psbt_audit_input_amounts(psbt, &audit, NULL);
   if (psbt_fee_is_trusted(&audit)) {
     FAIL("single missing input trusted");
     goto done;
   }
 
   set_witness_value(psbt, 100000);
-  psbt_audit_input_amounts(psbt, &audit);
+  psbt_audit_input_amounts(psbt, &audit, NULL);
   if (audit.asserted != 1 || !psbt_fee_is_trusted(&audit)) {
     FAIL("single asserted input not trusted");
     goto done;
@@ -1499,7 +1499,7 @@ static void test_fee_trust_by_input_count(void) {
   wally_psbt_set_input_witness_utxo(two, 1, utxo);
   wally_tx_output_free(utxo);
 
-  psbt_audit_input_amounts(two, &audit);
+  psbt_audit_input_amounts(two, &audit, NULL);
   if (audit.asserted != 2 || psbt_fee_is_trusted(&audit)) {
     FAIL("two asserted inputs trusted");
     wally_psbt_free(two);
@@ -1507,7 +1507,7 @@ static void test_fee_trust_by_input_count(void) {
   }
 
   wally_psbt_set_input_utxo(two, 0, prev);
-  psbt_audit_input_amounts(two, &audit);
+  psbt_audit_input_amounts(two, &audit, NULL);
   if (audit.proven != 1 || psbt_fee_is_trusted(&audit)) {
     FAIL("one proven of two trusted");
     wally_psbt_free(two);
@@ -1517,7 +1517,7 @@ static void test_fee_trust_by_input_count(void) {
 
   wally_psbt_set_input_utxo(psbt, 0, prev);
   set_witness_value(psbt, 1000);
-  psbt_audit_input_amounts(psbt, &audit);
+  psbt_audit_input_amounts(psbt, &audit, NULL);
   if (audit.invalid != 1 || psbt_fee_is_trusted(&audit))
     FAIL("single invalid input trusted");
   else
@@ -1551,7 +1551,7 @@ static void test_fee_trust_taproot_signing(void) {
     FAIL("fixture");
     return;
   }
-  psbt_audit_input_amounts(psbt, &audit);
+  psbt_audit_input_amounts(psbt, &audit, NULL);
   if (psbt_fee_is_trusted(&audit))
     FAIL("count-based trust should still refuse two asserted inputs");
   else if (!psbt_fee_is_trusted_for_signing(psbt, &audit, both))
@@ -1568,7 +1568,7 @@ static void test_fee_trust_taproot_signing(void) {
     FAIL("fixture");
     return;
   }
-  psbt_audit_input_amounts(psbt, &audit);
+  psbt_audit_input_amounts(psbt, &audit, NULL);
   if (psbt_fee_is_trusted_for_signing(psbt, &audit, both))
     FAIL("a BIP143 signature commits to its own amount only");
   else if (!psbt_fee_is_trusted_for_signing(psbt, &audit, first))
@@ -1578,7 +1578,7 @@ static void test_fee_trust_taproot_signing(void) {
 
   TEST("fee trust: a taproot input next to a missing amount");
   wally_psbt_input_set_witness_utxo(&psbt->inputs[1], NULL);
-  psbt_audit_input_amounts(psbt, &audit);
+  psbt_audit_input_amounts(psbt, &audit, NULL);
   if (audit.missing != 1 || audit.first_missing != 1 ||
       psbt_fee_is_trusted_for_signing(psbt, &audit, first))
     FAIL("a missing amount is never trusted");
@@ -5603,7 +5603,12 @@ static void gate_case_init(gate_case_t *c) {
 
 static psbt_gate_t gate_run(struct wally_psbt *psbt, const gate_case_t *c,
                             psbt_gate_report_t *report) {
-  return psbt_gate_check(psbt, c->inputs, c->outputs, &c->settings, report);
+  psbt_owners_t owners = {.inputs = (input_ownership_t *)c->inputs,
+                          .outputs = (output_ownership_t *)c->outputs,
+                          .num_inputs = psbt->num_inputs,
+                          .num_outputs = psbt->num_outputs};
+  psbt_audit_input_amounts(psbt, &owners.amounts, NULL);
+  return psbt_gate_check(psbt, &owners, &c->settings, report);
 }
 
 static void test_gate_order(void) {

@@ -33,15 +33,10 @@ static void remember_flagged(const gate_scan_t *scan,
     report->flagged_path[0] = '\0';
 }
 
-static void scan_inputs(struct wally_psbt *psbt,
-                        const input_ownership_t *inputs, gate_scan_t *scan,
-                        psbt_gate_report_t *report) {
-  size_t num_inputs = 0;
-  if (wally_psbt_get_num_inputs(psbt, &num_inputs) != WALLY_OK)
-    return;
-
-  for (size_t i = 0; i < num_inputs; i++) {
-    const input_ownership_t *own = &inputs[i];
+static void scan_inputs(struct wally_psbt *psbt, const psbt_owners_t *owners,
+                        gate_scan_t *scan, psbt_gate_report_t *report) {
+  for (size_t i = 0; i < owners->num_inputs; i++) {
+    const input_ownership_t *own = &owners->inputs[i];
     if (own->ownership != PSBT_OWNERSHIP_EXTERNAL &&
         psbt_input_is_taproot(psbt, i))
       scan->signs_taproot = true;
@@ -70,15 +65,10 @@ static void scan_inputs(struct wally_psbt *psbt,
   }
 }
 
-static void scan_outputs(struct wally_psbt *psbt,
-                         const output_ownership_t *outputs, gate_scan_t *scan,
+static void scan_outputs(const psbt_owners_t *owners, gate_scan_t *scan,
                          psbt_gate_report_t *report) {
-  size_t num_outputs = 0;
-  if (wally_psbt_get_num_outputs(psbt, &num_outputs) != WALLY_OK)
-    return;
-
-  for (size_t i = 0; i < num_outputs; i++) {
-    const output_ownership_t *own = &outputs[i];
+  for (size_t i = 0; i < owners->num_outputs; i++) {
+    const output_ownership_t *own = &owners->outputs[i];
     switch (own->ownership) {
     case PSBT_OWNERSHIP_OWNED_UNSAFE:
       remember_flagged(scan, report, own->ownership, i, false, own->raw_keypath,
@@ -119,18 +109,17 @@ static bool find_unshowable_output(const struct wally_tx *tx,
 }
 
 psbt_gate_t psbt_gate_check(struct wally_psbt *psbt,
-                            const input_ownership_t *inputs,
-                            const output_ownership_t *outputs,
+                            const psbt_owners_t *owners,
                             const psbt_gate_settings_t *settings,
                             psbt_gate_report_t *report) {
   memset(report, 0, sizeof(*report));
-  if (!psbt || !inputs || !outputs || !settings)
+  if (!psbt || !owners || !settings)
     return PSBT_GATE_NOTHING_SIGNABLE;
 
   gate_scan_t scan = {0};
-  scan_inputs(psbt, inputs, &scan, report);
-  scan_outputs(psbt, outputs, &scan, report);
-  psbt_audit_input_amounts(psbt, &report->amounts);
+  scan_inputs(psbt, owners, &scan, report);
+  scan_outputs(owners, &scan, report);
+  report->amounts = owners->amounts;
   psbt_audit_sighash(psbt, &report->sighash);
   const psbt_amount_audit_t *amounts = &report->amounts;
 

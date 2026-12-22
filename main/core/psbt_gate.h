@@ -1,7 +1,7 @@
 #ifndef PSBT_GATE_H
 #define PSBT_GATE_H
 
-#include "psbt.h"
+#include "psbt_review.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -50,11 +50,9 @@ typedef struct {
   size_t external_count;
 } psbt_gate_report_t;
 
-/* `inputs` and `outputs` hold the PSBT's classification, one entry per input
- * and per output. */
+/* `owners` is what psbt_review_classify_owners() found in `psbt`. */
 psbt_gate_t psbt_gate_check(struct wally_psbt *psbt,
-                            const input_ownership_t *inputs,
-                            const output_ownership_t *outputs,
+                            const psbt_owners_t *owners,
                             const psbt_gate_settings_t *settings,
                             psbt_gate_report_t *report);
 

@@ -19,6 +19,7 @@
 
 #include "core/key.h"
 #include "core/psbt.h"
+#include "core/psbt_gate.h"
 #include "core/psbt_review.h"
 #include "core/registry.h"
 #include "core/settings.h"
@@ -278,6 +279,72 @@ static bool derive_p2wpkh(const char *path, unsigned char spk[22],
   return ret == WALLY_OK && written == 22;
 }
 
+static int txid_calls;
+int __real_wally_tx_get_txid(const struct wally_tx *tx, unsigned char *out,
+                             size_t len);
+int __wrap_wally_tx_get_txid(const struct wally_tx *tx, unsigned char *out,
+                             size_t len) {
+  txid_calls++;
+  return __real_wally_tx_get_txid(tx, out, len);
+}
+
+/* A previous transaction can be 100 kB: the gate and the review share one
+ * audit of the amounts. */
+static void test_previous_transactions_hashed_once(void) {
+  check("load test mnemonic", key_load_from_mnemonic(TEST_MNEMONIC, "", false));
+  unsigned char fp[BIP32_KEY_FINGERPRINT_LEN], spk[22], pub[EC_PUBLIC_KEY_LEN];
+  check("derive input key",
+        key_get_fingerprint(fp) && derive_p2wpkh("m/84'/0'/0'/0/0", spk, pub));
+
+  struct wally_tx *prev = NULL, *tx = NULL;
+  struct wally_psbt *psbt = NULL;
+  unsigned char hash[WALLY_TXHASH_LEN] = {0xaa};
+  uint32_t path[] = {BIP32_INITIAL_HARDENED_CHILD + 84,
+                     BIP32_INITIAL_HARDENED_CHILD, BIP32_INITIAL_HARDENED_CHILD,
+                     0, 0};
+  int ret = wally_tx_init_alloc(2, 0, 1, 2, &prev);
+  ret |= wally_tx_add_raw_input(prev, hash, sizeof(hash), 0, 0xffffffff, NULL,
+                                0, NULL, 0);
+  ret |= wally_tx_add_raw_output(prev, 60000, spk, sizeof(spk), 0);
+  ret |= wally_tx_add_raw_output(prev, 40000, spk, sizeof(spk), 0);
+  ret |= wally_tx_get_txid(prev, hash, sizeof(hash));
+  ret |= wally_tx_init_alloc(2, 0, 2, 1, &tx);
+  for (uint32_t i = 0; i < 2; i++)
+    ret |= wally_tx_add_raw_input(tx, hash, sizeof(hash), i, 0xffffffff, NULL,
+                                  0, NULL, 0);
+  ret |= wally_tx_add_raw_output(tx, 90000, spk, sizeof(spk), 0);
+  ret |= wally_psbt_from_tx(tx, WALLY_PSBT_VERSION_0, 0, &psbt);
+  for (uint32_t i = 0; i < 2; i++) {
+    ret |= wally_psbt_set_input_utxo(psbt, i, prev);
+    ret |= wally_psbt_add_input_keypath(psbt, i, pub, sizeof(pub), fp,
+                                        sizeof(fp), path, 5);
+  }
+  check("build a PSBT with previous transactions", ret == WALLY_OK);
+
+  txid_calls = 0;
+  psbt_owners_t owners;
+  psbt_gate_settings_t settings = {0};
+  psbt_gate_report_t report;
+  psbt_review_t rev;
+  check("classify owners", psbt_review_classify_owners(psbt, false, &owners));
+  check("gate allows it",
+        psbt_gate_check(psbt, &owners, &settings, &report) == PSBT_GATE_ALLOW);
+  check("collect review data", psbt_review_collect(psbt, false, &owners, &rev));
+  check("gate and review see the same proven amounts",
+        report.amounts.proven == 2 && report.amounts.total == 100000 &&
+            rev.amount_audit.proven == 2 && rev.total_input == 100000 &&
+            rev.inputs[0].value == 60000 && rev.inputs[1].value == 40000 &&
+            rev.fee == 10000 && rev.fee_trusted);
+  check("each previous transaction is hashed once", txid_calls == 2);
+
+  psbt_review_free(&rev);
+  psbt_review_free_owners(&owners);
+  wally_psbt_free(psbt);
+  wally_tx_free(tx);
+  wally_tx_free(prev);
+  key_unload();
+}
+
 static void test_collect_end_to_end(void) {
   check("load test mnemonic", key_load_from_mnemonic(TEST_MNEMONIC, "", false));
 
@@ -392,6 +459,7 @@ int main(void) {
   test_format_claim_policy();
   test_classify_output_roles();
   test_collect_end_to_end();
+  test_previous_transactions_hashed_once();
 
   if (failures) {
     fprintf(stderr, "psbt_review: %d failures\n", failures);
