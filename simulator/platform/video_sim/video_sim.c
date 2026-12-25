@@ -39,6 +39,10 @@ static size_t s_frame_size = 0;
 static pthread_t s_stream_thread;
 static volatile bool s_streaming = false;
 static bool s_initialized = false;
+static bool s_live_frames = false;
+static pthread_mutex_t s_frame_mu = PTHREAD_MUTEX_INITIALIZER;
+static uint8_t *s_deliver_buf = NULL;
+static size_t s_deliver_size = 0;
 
 static char *s_qr_image_path = NULL;
 static char *s_qr_image_dir = NULL;
@@ -169,7 +173,21 @@ static uint8_t *load_next_dir_rgb565(uint32_t *out_w, uint32_t *out_h,
   return buf;
 }
 
+static esp_err_t ensure_deliver_buf(size_t size) {
+  if (s_deliver_buf && s_deliver_size == size)
+    return ESP_OK;
+  uint8_t *nbuf = realloc(s_deliver_buf, size);
+  if (!nbuf)
+    return ESP_ERR_NO_MEM;
+  s_deliver_buf = nbuf;
+  s_deliver_size = size;
+  return ESP_OK;
+}
+
 static esp_err_t load_configured_frame(bool rotate_dir) {
+  if (s_live_frames)
+    return s_frame_buf ? ESP_OK : ESP_ERR_INVALID_STATE;
+
 #ifdef SIM_WEBCAM
   if (s_webcam)
     return ESP_OK;
@@ -220,18 +238,37 @@ static void *stream_thread_func(void *arg) {
   while (s_streaming) {
 #ifdef SIM_WEBCAM
     if (s_webcam && s_frame_buf) {
+      pthread_mutex_lock(&s_frame_mu);
       v4l2_capture_read_rgb565(s_webcam, s_frame_buf, s_frame_size);
+      pthread_mutex_unlock(&s_frame_mu);
     }
 #endif
-    if (s_frame_cb && s_frame_buf) {
-      s_frame_cb(s_frame_buf, 0, s_width, s_height, s_frame_size);
+    app_video_frame_operation_cb_t cb = NULL;
+    uint32_t width = 0;
+    uint32_t height = 0;
+    size_t size = 0;
+    pthread_mutex_lock(&s_frame_mu);
+    if (s_frame_cb && s_frame_buf &&
+        ensure_deliver_buf(s_frame_size) == ESP_OK) {
+      memcpy(s_deliver_buf, s_frame_buf, s_frame_size);
+      cb = s_frame_cb;
+      width = s_width;
+      height = s_height;
+      size = s_frame_size;
     }
+    pthread_mutex_unlock(&s_frame_mu);
+    if (cb)
+      cb(s_deliver_buf, 0, width, height, size);
 #ifdef SIM_WEBCAM
     if (!s_webcam)
 #endif
     {
-      if (s_qr_image_dir && ++frames % QR_DIR_FRAMES_PER_IMAGE == 0)
+      if (!s_live_frames && s_qr_image_dir &&
+          ++frames % QR_DIR_FRAMES_PER_IMAGE == 0) {
+        pthread_mutex_lock(&s_frame_mu);
         load_configured_frame(true);
+        pthread_mutex_unlock(&s_frame_mu);
+      }
       usleep(33333);
     }
   }
@@ -262,9 +299,11 @@ esp_err_t app_video_init_once(i2c_master_bus_handle_t i2c_bus_handle) {
   }
 #endif
 
+  pthread_mutex_lock(&s_frame_mu);
   esp_err_t ret = load_configured_frame(false);
   if (ret == ESP_OK)
     s_initialized = true;
+  pthread_mutex_unlock(&s_frame_mu);
   return ret;
 }
 
@@ -329,12 +368,16 @@ esp_err_t app_video_start(app_video_frame_operation_cb_t cb, int core_id) {
   }
 #endif
 
+  pthread_mutex_lock(&s_frame_mu);
   esp_err_t ret = load_configured_frame(true);
-  if (ret != ESP_OK)
+  if (ret != ESP_OK) {
+    pthread_mutex_unlock(&s_frame_mu);
     return ret;
+  }
 
   s_frame_cb = cb;
   s_streaming = true;
+  pthread_mutex_unlock(&s_frame_mu);
   if (pthread_create(&s_stream_thread, NULL, stream_thread_func, NULL) != 0) {
     s_streaming = false;
     s_frame_cb = NULL;
@@ -375,6 +418,53 @@ bool app_video_has_focus_motor(void) { return false; }
 bool app_video_has_ae_control(void) { return false; }
 
 /* --- Simulator control API --- */
+
+void sim_video_reload_qr_image(void) {
+  if (!s_initialized)
+    return;
+  pthread_mutex_lock(&s_frame_mu);
+  load_configured_frame(false);
+  pthread_mutex_unlock(&s_frame_mu);
+}
+
+void sim_video_enable_live_frames(uint32_t width, uint32_t height) {
+  if (width == 0 || height == 0)
+    return;
+  size_t size = (size_t)width * height * 2;
+  pthread_mutex_lock(&s_frame_mu);
+  uint8_t *nbuf = calloc(1, size);
+  if (!nbuf) {
+    pthread_mutex_unlock(&s_frame_mu);
+    return;
+  }
+  free(s_frame_buf);
+  s_frame_buf = nbuf;
+  s_width = width;
+  s_height = height;
+  s_frame_size = size;
+  s_live_frames = true;
+  s_initialized = true;
+  pthread_mutex_unlock(&s_frame_mu);
+}
+
+bool sim_video_set_rgb565_frame(const uint8_t *data, uint32_t width,
+                                uint32_t height) {
+  if (!data || !s_live_frames || width != s_width || height != s_height)
+    return false;
+  size_t size = (size_t)width * height * 2;
+  pthread_mutex_lock(&s_frame_mu);
+  if (!s_frame_buf || s_frame_size != size) {
+    pthread_mutex_unlock(&s_frame_mu);
+    return false;
+  }
+  memcpy(s_frame_buf, data, size);
+  pthread_mutex_unlock(&s_frame_mu);
+  return true;
+}
+
+uint32_t sim_video_frame_width(void) { return s_width; }
+
+uint32_t sim_video_frame_height(void) { return s_height; }
 
 void sim_video_set_qr_image(const char *path) {
   free(s_qr_image_path);

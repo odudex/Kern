@@ -163,6 +163,17 @@ just sim-screenshots    # Render UI screenshots into site/screens
 
 Switching simulator boards also requires `just sim-clean` first. See [simulator/README.md](simulator/README.md) for details.
 
+### Web Emulator
+
+The same interface can run in a desktop browser. Build it with the Emscripten SDK, then serve `web_emulator/`:
+
+```bash
+./web_emulator/build.sh
+python3 web_emulator/serve.py
+```
+
+Open http://127.0.0.1:8080/ . `web_emulator/generated/` is produced by the build and is not committed. The `/data` folder is stored in the browser. Preloaded Parameters chooses the panel resolution. ASCII files can be edited beside the picture. A `.nvs` file opens as a table of keys. The browser camera is forwarded to Kern while a scan or camera screen is open. See [web_emulator/README.md](web_emulator/README.md). This mode is for development. Do not type a real seed into it.
+
 ### Full Clean
 
 After updating ESP-IDF or switching branches with significant build changes, do a full clean to avoid stale artifacts:

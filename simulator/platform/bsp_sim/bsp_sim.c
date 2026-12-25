@@ -21,7 +21,7 @@ static pthread_t s_main_thread;
 static volatile bool s_main_thread_set = false;
 
 static int kern_mutex_timedlock(pthread_mutex_t *mutex, const struct timespec *abs_timeout) {
-#if defined(__APPLE__)
+#if defined(__APPLE__) || defined(__EMSCRIPTEN__)
     for (;;) {
         int ret = pthread_mutex_trylock(mutex);
         if (ret == 0) {

@@ -69,16 +69,29 @@ typedef struct {
     pthread_t      thread;
     TaskFunction_t func;
     void          *param;
+#ifdef __EMSCRIPTEN__
+    volatile int   cancelled;
+    pthread_mutex_t mu;
+    pthread_cond_t  cv;
+#endif
 } task_impl_t;
 
 typedef struct {
     TaskFunction_t func;
     void          *param;
+    task_impl_t   *task;
 } task_args_t;
+
+#ifdef __EMSCRIPTEN__
+static _Thread_local task_impl_t *s_tls_task;
+#endif
 
 static void *task_thread(void *arg) {
     task_args_t a = *(task_args_t *)arg;
     free(arg);
+#ifdef __EMSCRIPTEN__
+    s_tls_task = a.task;
+#endif
     a.func(a.param);
     return NULL;
 }
@@ -97,8 +110,17 @@ BaseType_t xTaskCreate(TaskFunction_t func, const char *name,
     if (!a) { free(t); return pdFAIL; }
     a->func  = func;
     a->param = param;
+    a->task  = t;
+#ifdef __EMSCRIPTEN__
+    pthread_mutex_init(&t->mu, NULL);
+    pthread_cond_init(&t->cv, NULL);
+#endif
 
     if (pthread_create(&t->thread, NULL, task_thread, a) != 0) {
+#ifdef __EMSCRIPTEN__
+        pthread_cond_destroy(&t->cv);
+        pthread_mutex_destroy(&t->mu);
+#endif
         free(a);
         free(t);
         return pdFAIL;
@@ -132,8 +154,21 @@ void vTaskDelete(TaskHandle_t handle) {
         /* unreachable */
     }
     task_impl_t *t = (task_impl_t *)handle;
+#ifdef __EMSCRIPTEN__
+    /* Emscripten does not implement pthread_cancel. Tasks that finish their
+     * work park in vTaskSuspend(); wake that wait and join. */
+    pthread_mutex_lock(&t->mu);
+    t->cancelled = 1;
+    pthread_cond_broadcast(&t->cv);
+    pthread_mutex_unlock(&t->mu);
+#else
     pthread_cancel(t->thread);
+#endif
     pthread_join(t->thread, NULL);
+#ifdef __EMSCRIPTEN__
+    pthread_cond_destroy(&t->cv);
+    pthread_mutex_destroy(&t->mu);
+#endif
     free(t);
 }
 
@@ -149,7 +184,20 @@ void vTaskDelay(TickType_t ticks) {
 void vTaskSuspend(TaskHandle_t handle) {
     (void)handle;
     /* Suspend self indefinitely (caller thread will be cancelled, not resumed) */
+#ifdef __EMSCRIPTEN__
+    task_impl_t *t = s_tls_task;
+    if (!t) {
+        pause();
+        return;
+    }
+    pthread_mutex_lock(&t->mu);
+    while (!t->cancelled)
+        pthread_cond_wait(&t->cv, &t->mu);
+    pthread_mutex_unlock(&t->mu);
+    pthread_exit(NULL);
+#else
     pause();
+#endif
 }
 
 /* -------------------------------------------------------------------------- */
