@@ -2,6 +2,10 @@
 
 #include <string.h>
 
+#define HARDENED 0x80000000u
+#define SP_PURPOSE 352u /* BIP-352 */
+#define SP_ACCOUNT_PATH_DEPTH 3
+
 #define TRY BIP377_TRY
 
 typedef struct {
@@ -209,6 +213,23 @@ static int read_path(reader_t *r, arena_t *a, bip377_path *out) {
   return BIP377_OK;
 }
 
+/* m/352'/coin'/account', all hardened */
+static int read_sp_account_path(reader_t *r, arena_t *a, bip377_path *out) {
+  reader_t children = *r;
+  uint8_t count;
+  TRY(read_path(r, a, out));
+  TRY(read_u8(&children, &count));
+  if (count != SP_ACCOUNT_PATH_DEPTH)
+    return BIP377_ERR_SP_ACCOUNT_PATH;
+  for (uint8_t i = 0; i < count; i++) {
+    uint32_t child;
+    TRY(read_u32_be(&children, &child));
+    if (!(child & HARDENED) || (i == 0 && child != (HARDENED | SP_PURPOSE)))
+      return BIP377_ERR_SP_ACCOUNT_PATH;
+  }
+  return BIP377_OK;
+}
+
 static int read_bip388(reader_t *r, arena_t *a, bip377_bip388 *out) {
   size_t count;
   TRY(read_count(r, &count));
@@ -409,6 +430,10 @@ static int read_request(reader_t *r, arena_t *a, const bip377_request **out) {
   case BIP377_MESSAGE_UNREGISTER_DESCRIPTOR:
     TRY(read_alias(r, a,
                    &request->body.unregister_descriptor.descriptor_alias));
+    break;
+  case BIP377_MESSAGE_GET_SP_DESCRIPTOR:
+    TRY(read_sp_account_path(r, a,
+                             &request->body.get_sp_descriptor.account_path));
     break;
   default:
     return BIP377_ERR_UNREADABLE_REQUEST_TYPE;

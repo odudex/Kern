@@ -370,7 +370,7 @@ static void test_encode_refusals(void) {
   r.body.error.error = BIP377_RESPONSE_ERROR_UNSUPPORTED_OPERATION;
   r.body.error.message = "x";
   CHECK(encode_status(&r) == BIP377_ERR_UNKNOWN_MESSAGE_TYPE);
-  r.message_type = 0x08;
+  r.message_type = 0x09;
   CHECK(encode_status(&r) == BIP377_ERR_UNKNOWN_MESSAGE_TYPE);
   r.message_type = BIP377_MESSAGE_SIGNING;
   CHECK(encode_status(&r) == BIP377_OK);

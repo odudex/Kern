@@ -34,9 +34,9 @@
     },
     {
       "name": "invalid_type_unknown",
-      "description": "get_info_request with MSG_TYPE 0x08: TYPE 0x08 is past the last defined type.",
+      "description": "get_info_request with MSG_TYPE 0x09: TYPE 0x09 is past the last defined type.",
       "direction": "request",
-      "hex": "42495033373701080001",
+      "hex": "42495033373701090001",
       "decode_only": true,
       "decode_error": true
     },
