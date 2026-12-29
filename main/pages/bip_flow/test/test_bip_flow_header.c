@@ -77,8 +77,6 @@ static void test_read_header(void) {
                   sizeof(GET_KEYS_REQUEST));
   expect_rejected("the reserved type 0x00 is not a request", 7, 0x00,
                   sizeof(GET_KEYS_REQUEST));
-  expect_rejected("the reserved type 0x06 is not a request", 7, 0x06,
-                  sizeof(GET_KEYS_REQUEST));
   expect_rejected("the unknown type 0x09 is not a request", 7, 0x09,
                   sizeof(GET_KEYS_REQUEST));
   expect_rejected("a message without its request id is not a request", 7, 0x02,

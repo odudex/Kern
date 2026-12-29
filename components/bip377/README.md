@@ -4,7 +4,7 @@ A C99 codec for [BIP 377](https://github.com/bitcoin/bips/pull/2353), the signin
 
 The library does not allocate, holds no state and depends on nothing but the C library's `string.h`. It has no knowledge of the transport: a message is a byte string, however it was carried.
 
-The draft implemented is the one at `pythcoiner/bips@2520043`. Message `TYPE` `0x06` is reserved there, so a request carrying it is unreadable.
+The draft implemented is the one at `pythcoiner/bips@2520043`, with the Nonce Preparation operation (`TYPE` `0x06`, capability bit 8) that `NONCE_CACHE.md` of the reference codec, `pythcoiner/bip377`, adds to it.
 
 ## API
 

@@ -9,7 +9,8 @@
    BIP377_CAPABILITY_MINISCRIPT_TAPROOT |                                      \
    BIP377_CAPABILITY_SILENT_PAYMENT_SENDS |                                    \
    BIP377_CAPABILITY_SILENT_PAYMENT_ACCOUNTS |                                 \
-   BIP377_CAPABILITY_UNREGISTER_DESCRIPTOR | BIP377_CAPABILITY_MUSIG2)
+   BIP377_CAPABILITY_UNREGISTER_DESCRIPTOR | BIP377_CAPABILITY_MUSIG2 |        \
+   BIP377_CAPABILITY_NONCE_CACHE)
 
 #define NETWORKS_DEFINED                                                       \
   (BIP377_NETWORK_MAINNET | BIP377_NETWORK_TESTNET | BIP377_NETWORK_SIGNET |   \
@@ -392,6 +393,25 @@ static void write_error(writer_t *w, const bip377_response *r) {
   write_string(w, e->message, SIZE_MAX);
 }
 
+static void write_nonces_prepared(writer_t *w,
+                                  const bip377_nonces_prepared *prepared) {
+  write_flag(w, prepared->has_session);
+  if (prepared->has_session)
+    write_raw(w, prepared->session_id, sizeof(prepared->session_id));
+  write_flag(w, prepared->has_session);
+  if (prepared->has_session)
+    write_raw(w, prepared->session_ref, sizeof(prepared->session_ref));
+
+  const bip377_pub_nonce_list *nonces = &prepared->nonces;
+  if (!nonces->ptr && nonces->len) {
+    fail(w, BIP377_ERR_NULL_POINTER);
+    return;
+  }
+  write_compact(w, nonces->len);
+  for (size_t i = 0; i < nonces->len; i++)
+    write_raw(w, nonces->ptr[i].bytes, sizeof(nonces->ptr[i].bytes));
+}
+
 static void write_response(writer_t *w, const bip377_response *r) {
   bool unreadable = r->message_type == BIP377_MESSAGE_UNREADABLE_REQUEST;
   if (!unreadable && !bip377_type_is_request(r->message_type)) {
@@ -428,6 +448,9 @@ static void write_response(writer_t *w, const bip377_response *r) {
     break;
   case BIP377_MESSAGE_SIGNING:
     write_signed(w, &r->body.signed_body);
+    break;
+  case BIP377_MESSAGE_NONCE_PREPARATION:
+    write_nonces_prepared(w, &r->body.nonces_prepared);
     break;
   case BIP377_MESSAGE_GET_SP_DESCRIPTOR:
     write_string(w, r->body.sp_descriptor.descriptor, SIZE_MAX);

@@ -383,6 +383,46 @@ static int read_sign(reader_t *r, arena_t *a, bip377_sign *out) {
   return read_bool(r, &out->accept_trimmed);
 }
 
+static int read_optional_array(reader_t *r, bool *present, uint8_t *out,
+                               size_t n) {
+  TRY(read_presence(r, present));
+  return *present ? read_array(r, out, n) : BIP377_OK;
+}
+
+static int read_prepare_nonces(reader_t *r, arena_t *a,
+                               bip377_prepare_nonces *out) {
+  TRY(read_optional_array(r, &out->has_session_id, out->session_id,
+                          sizeof(out->session_id)));
+  TRY(read_optional_array(r, &out->has_session_ref, out->session_ref,
+                          sizeof(out->session_ref)));
+
+  bool has_descriptor;
+  TRY(read_presence(r, &has_descriptor));
+  out->descriptor = NULL;
+  if (has_descriptor) {
+    void *mem;
+    TRY(arena_alloc(a, sizeof(bip377_descriptor), true, &mem));
+    bip377_descriptor scratch;
+    TRY(read_descriptor(r, a, mem ? mem : &scratch));
+    out->descriptor = mem;
+  }
+
+  TRY(read_u32_be(r, &out->max_inputs));
+  TRY(read_path(r, a, &out->derivation_path));
+  TRY(read_u32_be(r, &out->start));
+  TRY(read_presence(r, &out->has_end));
+  if (out->has_end)
+    TRY(read_u32_be(r, &out->end));
+
+  if (out->has_session_ref && !out->has_session_id)
+    return BIP377_ERR_SESSION_REF_WITHOUT_ID;
+  if (out->max_inputs == 0)
+    return BIP377_ERR_ZERO_MAX_INPUTS;
+  if (out->has_end && out->start > out->end)
+    return BIP377_ERR_REVERSED_EXPRESSION_RANGE;
+  return BIP377_OK;
+}
+
 static int read_request(reader_t *r, arena_t *a, const bip377_request **out) {
   void *mem;
   TRY(arena_alloc(a, sizeof(bip377_request), true, &mem));
@@ -426,6 +466,9 @@ static int read_request(reader_t *r, arena_t *a, const bip377_request **out) {
     break;
   case BIP377_MESSAGE_SIGNING:
     TRY(read_sign(r, a, &request->body.sign));
+    break;
+  case BIP377_MESSAGE_NONCE_PREPARATION:
+    TRY(read_prepare_nonces(r, a, &request->body.prepare_nonces));
     break;
   case BIP377_MESSAGE_UNREGISTER_DESCRIPTOR:
     TRY(read_alias(r, a,
