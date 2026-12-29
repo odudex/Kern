@@ -169,6 +169,38 @@ static void test_unregister_response(void) {
     FAIL("encoding differs from the vector");
 }
 
+/* BIP-377 test vectors: get_sp_descriptor_request_testnet and
+ * invalid_get_sp_descriptor_scan_key_path */
+static const uint8_t SP_DESCRIPTOR_REQUEST[] = {
+    0x42, 0x49, 0x50, 0x33, 0x37, 0x37, 0x01, 0x08, 0x00, 0x01, 0x03, 0x80,
+    0x00, 0x01, 0x60, 0x80, 0x00, 0x00, 0x01, 0x80, 0x00, 0x00, 0x00};
+static const uint8_t SP_DESCRIPTOR_SCAN_KEY_REQUEST[] = {
+    0x42, 0x49, 0x50, 0x33, 0x37, 0x37, 0x01, 0x08, 0x00,
+    0x01, 0x04, 0x80, 0x00, 0x01, 0x60, 0x80, 0x00, 0x00,
+    0x01, 0x80, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x01};
+
+static void test_sp_descriptor_request(void) {
+  static const uint32_t account[] = {0x80000160, 0x80000001, 0x80000000};
+  const bip377_request *request = NULL;
+  void *mem = NULL;
+  TEST("a Get SP Descriptor request decodes to its account path");
+  if (decode_request(SP_DESCRIPTOR_REQUEST, sizeof(SP_DESCRIPTOR_REQUEST), &mem,
+                     &request) == BIP377_OK &&
+      request->message_type == 0x08 &&
+      request->body.get_sp_descriptor.account_path.len == 3 &&
+      memcmp(request->body.get_sp_descriptor.account_path.ptr, account,
+             sizeof(account)) == 0 &&
+      bip_flow_unsupported_error(request) == 0)
+    PASS();
+  else
+    FAIL("request differs");
+  free(mem);
+  expect_malformed("a Get SP Descriptor request for the scan key path answers "
+                   "malformed request",
+                   SP_DESCRIPTOR_SCAN_KEY_REQUEST,
+                   sizeof(SP_DESCRIPTOR_SCAN_KEY_REQUEST));
+}
+
 static void expect_decode_error(const char *name, uint8_t version, int status,
                                 uint8_t expected) {
   bip377_header header = {.version = version};
@@ -354,6 +386,7 @@ int main(void) {
   test_unregister_request();
   test_unregister_malformed();
   test_unregister_response();
+  test_sp_descriptor_request();
   test_unsupported_requests();
   test_unsupported_psbts();
 

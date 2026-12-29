@@ -13,6 +13,7 @@
 #include <wally_core.h>
 #include <wally_crypto.h>
 
+#define SP_ACCOUNT_PATH_DEPTH 3
 #define SP_VERSION 0
 #define SP_DESCRIPTOR_PREFIX "sp("
 
@@ -64,12 +65,17 @@ const char *sp_address_hrp(bool is_testnet) {
                                                         : SP_HRP_TESTNET;
 }
 
-bool sp_path_on_branch(const uint32_t *path, size_t len, bool is_testnet,
-                       uint32_t branch) {
-  return path && len == SP_PATH_DEPTH &&
+bool sp_path_is_account(const uint32_t *path, size_t len, bool is_testnet) {
+  return path && len == SP_ACCOUNT_PATH_DEPTH &&
          path[0] == (BIP32_INITIAL_HARDENED_CHILD | SP_PURPOSE) &&
          path[1] == (BIP32_INITIAL_HARDENED_CHILD | sp_coin(is_testnet)) &&
-         path[2] == (BIP32_INITIAL_HARDENED_CHILD | SP_ACCOUNT) &&
+         path[2] == (BIP32_INITIAL_HARDENED_CHILD | SP_ACCOUNT);
+}
+
+bool sp_path_on_branch(const uint32_t *path, size_t len, bool is_testnet,
+                       uint32_t branch) {
+  return len == SP_PATH_DEPTH &&
+         sp_path_is_account(path, SP_ACCOUNT_PATH_DEPTH, is_testnet) &&
          path[3] == (BIP32_INITIAL_HARDENED_CHILD | branch);
 }
 

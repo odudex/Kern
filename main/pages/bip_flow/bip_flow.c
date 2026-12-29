@@ -149,7 +149,8 @@ static bool show_response_sized(bip377_response *response,
   bool shown = qr_viewer_page_create_with_binary(
       ctx.parent, encoded, encoded_len, !settings_get_response_compression(),
       density_divisor, "Response QR", done_cb);
-  free(encoded);
+  // A Get SP Descriptor response holds the scan private key
+  SECURE_FREE_BUFFER(encoded, encoded_len);
   if (!shown) {
     bip_flow_cleanup();
     dialog_show_error_timeout("Failed to display response", ctx.return_cb, 0);
@@ -320,6 +321,14 @@ static void get_keys_confirm_cb(bool confirmed, void *user_data) {
   free_keys(keys, n);
 }
 
+// The error of a request for keys of the network Kern is not on
+static void show_other_network_error(void) {
+  show_error_response(BIP377_RESPONSE_ERROR_NETWORK_MISMATCH,
+                      wallet_is_testnet()
+                          ? "Request is for Mainnet. Switch network first."
+                          : "Request is for Testnet. Switch network first.");
+}
+
 static bool get_keys_on_wallet_network(const bip377_path_list *keys) {
   for (size_t i = 0; i < keys->len; i++)
     if (!wallet_path_on_network(keys->ptr[i].ptr, keys->ptr[i].len))
@@ -426,10 +435,7 @@ static size_t append_key_request_paths(char *msg, size_t msg_size, size_t off,
 static void handle_get_keys(void) {
   const bip377_get_keys *req = &ctx.request->body.get_keys;
   if (!get_keys_on_wallet_network(&req->keys)) {
-    show_error_response(BIP377_RESPONSE_ERROR_NETWORK_MISMATCH,
-                        wallet_is_testnet()
-                            ? "Request is for Mainnet. Switch network first."
-                            : "Request is for Testnet. Switch network first.");
+    show_other_network_error();
     return;
   }
   if (req->keys.len > BIP_FLOW_MAX_KEYS) {
@@ -443,6 +449,50 @@ static void handle_get_keys(void) {
       snprintf(msg, sizeof(msg), "Export %zu public key(s)?\n", req->keys.len);
   append_key_request_paths(msg, sizeof(msg), off, &req->keys);
   dialog_show_confirm(msg, get_keys_confirm_cb, NULL, DIALOG_STYLE_OVERLAY);
+}
+
+static void get_sp_descriptor_confirm_cb(bool confirmed, void *user_data) {
+  (void)user_data;
+  if (!confirmed) {
+    show_silent_error_response(BIP377_RESPONSE_ERROR_USER_DECLINED, "Declined");
+    return;
+  }
+  char *descriptor = NULL;
+  if (!sp_descriptor_alloc(wallet_is_testnet(), &descriptor)) {
+    show_error_response(BIP377_RESPONSE_ERROR_INTERNAL, "Descriptor failed");
+    return;
+  }
+  bip377_response response;
+  fill_response_header(&response);
+  response.body.sp_descriptor.descriptor = descriptor;
+  show_response(&response);
+  SECURE_FREE_STRING(descriptor);
+}
+
+static void handle_get_sp_descriptor(void) {
+  const bip377_path *path = &ctx.request->body.get_sp_descriptor.account_path;
+  if (!wallet_path_on_network(path->ptr, path->len)) {
+    show_other_network_error();
+    return;
+  }
+  if (!sp_path_is_account(path->ptr, path->len, wallet_is_testnet())) {
+    show_error_response(BIP377_RESPONSE_ERROR_MALFORMED_REQUEST,
+                        "Only silent payment account 0 is supported");
+    return;
+  }
+  char account[32];
+  if (!bip32_path_format(path->ptr, path->len, account, sizeof(account))) {
+    show_error_response(BIP377_RESPONSE_ERROR_INTERNAL, "Descriptor failed");
+    return;
+  }
+  char msg[256];
+  snprintf(msg, sizeof(msg),
+           "Export silent payment descriptor?\n\n%s\n\n"
+           "It holds the scan private key: whoever has it sees every payment "
+           "this account receives, but cannot spend them.",
+           account);
+  dialog_show_confirm(msg, get_sp_descriptor_confirm_cb, NULL,
+                      DIALOG_STYLE_OVERLAY);
 }
 
 static char *request_descriptor_alloc(const bip377_descriptor_body *body) {
@@ -1504,6 +1554,9 @@ static void dispatch_request(void) {
     break;
   case BIP377_MESSAGE_UNREGISTER_DESCRIPTOR:
     handle_unregister();
+    break;
+  case BIP377_MESSAGE_GET_SP_DESCRIPTOR:
+    handle_get_sp_descriptor();
     break;
   default:
     show_error_response(BIP377_RESPONSE_ERROR_UNSUPPORTED_OPERATION,

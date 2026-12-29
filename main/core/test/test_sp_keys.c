@@ -239,6 +239,18 @@ static void test_path_on_branch(void) {
   const uint32_t scan_5[] = {H(352), H(0), H(0), H(1), 5};
   const uint32_t unhardened_purpose[] = {352, H(0), H(0), H(1), 0};
   const uint32_t spend[] = {H(352), H(0), H(0), H(0), 0};
+  const uint32_t account_1[] = {H(352), H(0), H(1)};
+
+  TEST("sp_path_is_account matches account 0 of the network alone");
+  if (sp_path_is_account(scan_0, 3, false) &&
+      !sp_path_is_account(scan_0, 3, true) &&
+      !sp_path_is_account(scan_0, 5, false) &&
+      !sp_path_is_account(unhardened_purpose, 3, false) &&
+      !sp_path_is_account(account_1, 3, false) &&
+      !sp_path_is_account(NULL, 0, false))
+    PASS();
+  else
+    FAIL("account path check wrong");
 
   TEST("sp_path_on_branch matches the scan branch at any index");
   if (sp_path_on_branch(scan_0, 5, false, SP_SCAN_BRANCH) &&

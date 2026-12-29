@@ -61,6 +61,9 @@ sp_account_t sp_account_classify(const unsigned char *fingerprint,
                                  const unsigned char *scan_key,
                                  bool is_testnet);
 
+// True when `path` is m/352'/coin'/0', the account of the keys above.
+bool sp_path_is_account(const uint32_t *path, size_t len, bool is_testnet);
+
 // True when `path` is m/352'/coin'/0'/branch'/x, for any x.
 bool sp_path_on_branch(const uint32_t *path, size_t len, bool is_testnet,
                        uint32_t branch);
