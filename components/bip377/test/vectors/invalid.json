@@ -81,6 +81,54 @@
       "decode_error": true
     },
     {
+      "name": "invalid_presence",
+      "description": "nonce_preparation_request with the SESSION_ID PRESENCE 0x02, neither 0x00 nor 0x01.",
+      "direction": "request",
+      "hex": "424950333737010600010251515151000000000002058000005680000001800000000000000000000003000000000100000001",
+      "decode_only": true,
+      "decode_error": true
+    },
+    {
+      "name": "invalid_nonce_max_inputs_zero",
+      "description": "nonce_preparation_request with MAX_INPUTS 0, which must be at least 1.",
+      "direction": "request",
+      "hex": "424950333737010600010151515151000000000000058000005680000001800000000000000000000003000000000100000001",
+      "decode_only": true,
+      "decode_error": true
+    },
+    {
+      "name": "invalid_nonce_start_after_end",
+      "description": "nonce_preparation_request with START raised from 0 to 2 while END stays 1, so START exceeds END.",
+      "direction": "request",
+      "hex": "424950333737010600010151515151000000000002058000005680000001800000000000000000000003000000020100000001",
+      "decode_only": true,
+      "decode_error": true
+    },
+    {
+      "name": "invalid_nonce_session_ref_without_id",
+      "description": "nonce_preparation_request_without_session_id with SESSION_REF present (PRESENCE 0x01 then 4 bytes of 0x52) while SESSION_ID stays absent.",
+      "direction": "request",
+      "hex": "424950333737010600010001525252520000000002058000005680000001800000000000000000000003000000000100000001",
+      "decode_only": true,
+      "decode_error": true
+    },
+    {
+      "name": "invalid_nonce_response_id_only",
+      "description": "nonce_preparation_response_new_session with SESSION_REF absent (PRESENCE 0x00, its 4 bytes removed), so it carries SESSION_ID alone.",
+      "direction": "response",
+      "hex": "4249503337370186000101515151510004222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777",
+      "decode_only": true,
+      "decode_error": true
+    },
+    {
+      "name": "invalid_nonce_response_ref_only",
+      "description": "nonce_preparation_response_new_session with SESSION_ID absent (PRESENCE 0x00, its 4 bytes removed), so it carries SESSION_REF alone.",
+      "direction": "response",
+      "hex": "4249503337370186000100015252525204222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777",
+      "decode_only": true,
+      "decode_error": true
+    },
+    {
       "name": "invalid_bool",
       "description": "register_descriptor_response_registered with the REGISTERED value 0x02, neither 0x00 nor 0x01.",
       "direction": "response",

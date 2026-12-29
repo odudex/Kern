@@ -342,6 +342,64 @@ static void request_sign_accept_trimmed(const vector_t *v) {
   sign_request(v, BIP377_SIGN_RESPONSE_PSBT, true);
 }
 
+static const uint8_t SESSION_ID[BIP377_SESSION_ID_LEN] = {0x51, 0x51, 0x51,
+                                                          0x51};
+static const uint8_t SESSION_REF[BIP377_SESSION_REF_LEN] = {0x52, 0x52, 0x52,
+                                                            0x52};
+
+static void request_nonces(const vector_t *v, bool has_id, bool has_ref,
+                           bool with_descriptor, uint32_t start, bool has_end,
+                           uint32_t end) {
+  static const uint32_t path[] = {H | 86, H | 1, H, 0, 3};
+  const bip377_request *r;
+  void *mem = decode(v, &r);
+  if (!mem)
+    return;
+  const bip377_prepare_nonces *req = &r->body.prepare_nonces;
+  CHECK(r->message_type == BIP377_MESSAGE_NONCE_PREPARATION);
+  CHECK(req->has_session_id == has_id);
+  if (has_id)
+    CHECK(memcmp(req->session_id, SESSION_ID, sizeof(SESSION_ID)) == 0);
+  CHECK(req->has_session_ref == has_ref);
+  if (has_ref)
+    CHECK(memcmp(req->session_ref, SESSION_REF, sizeof(SESSION_REF)) == 0);
+  CHECK((req->descriptor != NULL) == with_descriptor);
+  if (req->descriptor) {
+    const bip377_descriptor_body *body = req->descriptor->body;
+    CHECK(str_is(req->descriptor->alias, "main"));
+    CHECK(body && body->tag == BIP377_DESCRIPTOR_BIP388 &&
+          str_is(body->value.bip388.policy, "tr(musig(@0,@1)/**)"));
+    CHECK(req->descriptor->proof.ptr == NULL);
+  }
+  CHECK(req->max_inputs == 2);
+  CHECK(path_is(req->derivation_path, path, 5));
+  CHECK(req->start == start);
+  CHECK(req->has_end == has_end);
+  if (has_end)
+    CHECK(req->end == end);
+  free(mem);
+}
+
+static void request_nonces_new(const vector_t *v) {
+  request_nonces(v, true, false, false, 0, true, 1);
+}
+
+static void request_nonces_with_ref(const vector_t *v) {
+  request_nonces(v, true, true, false, 2, true, 3);
+}
+
+static void request_nonces_with_descriptor(const vector_t *v) {
+  request_nonces(v, true, false, true, 0, true, 1);
+}
+
+static void request_nonces_without_end(const vector_t *v) {
+  request_nonces(v, true, false, false, 3, false, 0);
+}
+
+static void request_nonces_without_id(const vector_t *v) {
+  request_nonces(v, false, false, false, 0, true, 1);
+}
+
 static void request_version_two(const vector_t *v) {
   static const uint32_t path[] = {H | 48, H, H, H | 2};
   const bip377_request *r;
@@ -650,6 +708,30 @@ static void response_unknown_sig_kind(const vector_t *v) {
   expect_signatures(v, list, 2);
 }
 
+static void nonces_response(const vector_t *v, bool new_session) {
+  static const uint8_t fill[] = {0x22, 0x55, 0x66, 0x77};
+  bip377_pub_nonce nonces[4];
+  for (size_t i = 0; i < 4; i++)
+    memset(nonces[i].bytes, fill[i], sizeof(nonces[i].bytes));
+  bip377_response r;
+  response_init(&r, BIP377_MESSAGE_NONCE_PREPARATION);
+  bip377_nonces_prepared *prepared = &r.body.nonces_prepared;
+  prepared->has_session = new_session;
+  memcpy(prepared->session_id, SESSION_ID, sizeof(SESSION_ID));
+  memcpy(prepared->session_ref, SESSION_REF, sizeof(SESSION_REF));
+  prepared->nonces.ptr = nonces;
+  prepared->nonces.len = 4;
+  expect_encoding(v, &r);
+}
+
+static void response_nonces_new_session(const vector_t *v) {
+  nonces_response(v, true);
+}
+
+static void response_nonces_existing_session(const vector_t *v) {
+  nonces_response(v, false);
+}
+
 static void error_response(const vector_t *v, uint8_t type, uint8_t error,
                            const char *message) {
   bip377_response r;
@@ -759,6 +841,18 @@ static const case_t CASES[] = {
     VALID("signing_response_silent_payment_global", response_sp_global),
     VALID("signing_response_silent_payment_per_input", response_sp_per_input),
     VALID("signing_response_unknown_sig_kind", response_unknown_sig_kind),
+    VALID("nonce_preparation_request", request_nonces_new),
+    VALID("nonce_preparation_request_with_session_ref",
+          request_nonces_with_ref),
+    VALID("nonce_preparation_request_with_descriptor",
+          request_nonces_with_descriptor),
+    VALID("nonce_preparation_request_without_end", request_nonces_without_end),
+    VALID("nonce_preparation_request_without_session_id",
+          request_nonces_without_id),
+    VALID("nonce_preparation_response_new_session",
+          response_nonces_new_session),
+    VALID("nonce_preparation_response_existing_session",
+          response_nonces_existing_session),
     VALID("error_response_user_declined", response_error_user_declined),
     VALID("error_response_vendor", response_error_vendor),
     VALID("error_response_musig_session", response_error_musig_session),
@@ -787,6 +881,15 @@ static const case_t CASES[] = {
     RESPONSE_DECODING("invalid_sign_kind_reserved"),
     RESPONSE_DECODING("invalid_sign_kind_unknown"),
     RESPONSE_DECODING("invalid_bool"),
+    MALFORMED("invalid_presence", BIP377_ERR_INVALID_PRESENCE, false),
+    MALFORMED("invalid_nonce_max_inputs_zero", BIP377_ERR_ZERO_MAX_INPUTS,
+              false),
+    MALFORMED("invalid_nonce_start_after_end",
+              BIP377_ERR_REVERSED_EXPRESSION_RANGE, false),
+    MALFORMED("invalid_nonce_session_ref_without_id",
+              BIP377_ERR_SESSION_REF_WITHOUT_ID, false),
+    RESPONSE_DECODING("invalid_nonce_response_id_only"),
+    RESPONSE_DECODING("invalid_nonce_response_ref_only"),
     MALFORMED("invalid_accept_trimmed", BIP377_ERR_INVALID_BOOL, false),
     MALFORMED("invalid_form_reserved", BIP377_ERR_UNKNOWN_DESCRIPTOR_FORM,
               false),

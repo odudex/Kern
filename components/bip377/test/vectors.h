@@ -30,6 +30,7 @@ static const char *const VECTOR_FILES[] = {
     "get_sp_descriptor",
     "address_verification",
     "signing",
+    "nonce_cache",
     "errors",
     "versioning",
     "invalid",

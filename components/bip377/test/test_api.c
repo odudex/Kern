@@ -370,6 +370,14 @@ static void test_encode_refusals(void) {
   r.body.sp_descriptor.descriptor = "sp()";
   CHECK(encode_status(&r) == BIP377_OK);
 
+  response_init(&r, BIP377_MESSAGE_NONCE_PREPARATION);
+  CHECK(encode_status(&r) == BIP377_OK);
+  r.body.nonces_prepared.has_session = 2;
+  CHECK(encode_status(&r) == BIP377_ERR_INVALID_BOOL);
+  r.body.nonces_prepared.has_session = 0;
+  r.body.nonces_prepared.nonces.len = 1;
+  CHECK(encode_status(&r) == BIP377_ERR_NULL_POINTER);
+
   /* Message types */
   response_init(&r, 0x09);
   r.is_error = true;
