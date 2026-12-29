@@ -27,6 +27,7 @@ static const char *const VECTOR_FILES[] = {
     "get_keys",
     "register_descriptor",
     "unregister_descriptor",
+    "get_sp_descriptor",
     "address_verification",
     "signing",
     "errors",
