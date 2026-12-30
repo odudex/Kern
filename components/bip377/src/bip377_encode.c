@@ -429,6 +429,9 @@ static void write_response(writer_t *w, const bip377_response *r) {
   case BIP377_MESSAGE_SIGNING:
     write_signed(w, &r->body.signed_body);
     break;
+  case BIP377_MESSAGE_GET_SP_DESCRIPTOR:
+    write_string(w, r->body.sp_descriptor.descriptor, SIZE_MAX);
+    break;
   default: /* BIP377_MESSAGE_UNREGISTER_DESCRIPTOR */
     write_alias(w, r->body.unregistered.descriptor_alias);
     break;

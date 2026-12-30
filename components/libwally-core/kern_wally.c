@@ -82,11 +82,11 @@ int kern_psbt_from_bytes(const unsigned char *bytes, size_t len, uint32_t flags,
   BULK_CALL(wally_psbt_from_bytes(bytes, len, flags, out));
 }
 
-int kern_psbt_from_base64(const char *base64, uint32_t flags,
+int kern_psbt_clone_alloc(const struct wally_psbt *psbt, uint32_t flags,
                           struct wally_psbt **out) {
   if (out)
     *out = NULL;
-  BULK_CALL(wally_psbt_from_base64(base64, flags, out));
+  BULK_CALL(wally_psbt_clone_alloc(psbt, flags, out));
 }
 
 int kern_bip32_key_from_seed_alloc(const unsigned char *seed, size_t len,

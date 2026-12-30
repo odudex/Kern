@@ -79,7 +79,7 @@ static void test_read_header(void) {
                   sizeof(GET_KEYS_REQUEST));
   expect_rejected("the reserved type 0x06 is not a request", 7, 0x06,
                   sizeof(GET_KEYS_REQUEST));
-  expect_rejected("the unknown type 0x08 is not a request", 7, 0x08,
+  expect_rejected("the unknown type 0x09 is not a request", 7, 0x09,
                   sizeof(GET_KEYS_REQUEST));
   expect_rejected("a message without its request id is not a request", 7, 0x02,
                   9);
@@ -167,6 +167,38 @@ static void test_unregister_response(void) {
     PASS();
   else
     FAIL("encoding differs from the vector");
+}
+
+/* BIP-377 test vectors: get_sp_descriptor_request_testnet and
+ * invalid_get_sp_descriptor_scan_key_path */
+static const uint8_t SP_DESCRIPTOR_REQUEST[] = {
+    0x42, 0x49, 0x50, 0x33, 0x37, 0x37, 0x01, 0x08, 0x00, 0x01, 0x03, 0x80,
+    0x00, 0x01, 0x60, 0x80, 0x00, 0x00, 0x01, 0x80, 0x00, 0x00, 0x00};
+static const uint8_t SP_DESCRIPTOR_SCAN_KEY_REQUEST[] = {
+    0x42, 0x49, 0x50, 0x33, 0x37, 0x37, 0x01, 0x08, 0x00,
+    0x01, 0x04, 0x80, 0x00, 0x01, 0x60, 0x80, 0x00, 0x00,
+    0x01, 0x80, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x01};
+
+static void test_sp_descriptor_request(void) {
+  static const uint32_t account[] = {0x80000160, 0x80000001, 0x80000000};
+  const bip377_request *request = NULL;
+  void *mem = NULL;
+  TEST("a Get SP Descriptor request decodes to its account path");
+  if (decode_request(SP_DESCRIPTOR_REQUEST, sizeof(SP_DESCRIPTOR_REQUEST), &mem,
+                     &request) == BIP377_OK &&
+      request->message_type == 0x08 &&
+      request->body.get_sp_descriptor.account_path.len == 3 &&
+      memcmp(request->body.get_sp_descriptor.account_path.ptr, account,
+             sizeof(account)) == 0 &&
+      bip_flow_unsupported_error(request) == 0)
+    PASS();
+  else
+    FAIL("request differs");
+  free(mem);
+  expect_malformed("a Get SP Descriptor request for the scan key path answers "
+                   "malformed request",
+                   SP_DESCRIPTOR_SCAN_KEY_REQUEST,
+                   sizeof(SP_DESCRIPTOR_SCAN_KEY_REQUEST));
 }
 
 static void expect_decode_error(const char *name, uint8_t version, int status,
@@ -262,14 +294,13 @@ static void test_unsupported_requests(void) {
   uint8_t message[160];
   expect_unsupported("a FORM 0x01 descriptor is taken", REGISTER_BIP380_REQUEST,
                      sizeof(REGISTER_BIP380_REQUEST), 0x00);
-  expect_unsupported("registering FORM 0x03 silent payment keys answers "
-                     "unsupported descriptor form",
+  expect_unsupported("FORM 0x03 silent payment keys are taken to register",
                      REGISTER_SP_KEYS_REQUEST, sizeof(REGISTER_SP_KEYS_REQUEST),
-                     0x06);
-  expect_unsupported("verifying a FORM 0x03 silent payment address answers "
-                     "unsupported descriptor form",
+                     0x00);
+  expect_unsupported("FORM 0x03 silent payment keys are taken to verify an "
+                     "address",
                      VERIFY_SP_KEYS_REQUEST, sizeof(VERIFY_SP_KEYS_REQUEST),
-                     0x06);
+                     0x00);
   expect_unsupported(
       "a musig() key in a FORM 0x01 descriptor answers unsupported operation",
       message,
@@ -306,7 +337,8 @@ static void test_unsupported_psbts(void) {
   struct wally_psbt_input input;
   struct wally_psbt_output output;
   struct wally_psbt psbt;
-  unsigned char sp_info_key = BIP_FLOW_PSBT_OUT_SP_V0_INFO;
+  /* PSBT_OUT_SP_V0_INFO (BIP-375): the output pays a silent payment address */
+  unsigned char sp_info_key = 0x09;
   unsigned char other_key = 0x08;
   struct wally_map_item item = {.key = &other_key, .key_len = 1};
   memset(&input, 0, sizeof(input));
@@ -322,16 +354,14 @@ static void test_unsupported_psbts(void) {
   expect_psbt("a PSBT with another unknown output field is taken", &psbt,
               false);
   item.key = &sp_info_key;
-  expect_psbt("a silent payment send answers unsupported operation", &psbt,
-              true);
+  expect_psbt("a silent payment send is taken", &psbt, false);
   output.unknowns.num_items = 0;
 
   unsigned char sp_tweak_key = 0x20; /* PSBT_IN_SP_TWEAK in BIP-376 */
   struct wally_map_item in_item = {.key = &sp_tweak_key, .key_len = 1};
   input.unknowns.items = &in_item;
   input.unknowns.num_items = 1;
-  expect_psbt("a silent payment spend answers unsupported operation", &psbt,
-              true);
+  expect_psbt("a silent payment spend is taken", &psbt, false);
   input.unknowns.num_items = 0;
 
   input.musig2_pubkeys.num_items = 1;
@@ -355,6 +385,7 @@ int main(void) {
   test_unregister_request();
   test_unregister_malformed();
   test_unregister_response();
+  test_sp_descriptor_request();
   test_unsupported_requests();
   test_unsupported_psbts();
 

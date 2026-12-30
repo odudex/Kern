@@ -2,6 +2,7 @@
 #include "key.h"
 #include "psbt.h"
 #include "psbt_internal.h"
+#include "sp_psbt.h"
 #include <esp_log.h>
 #include <stdlib.h>
 #include <string.h>
@@ -43,7 +44,8 @@ static size_t input_signature_count(const struct wally_psbt *psbt, size_t i) {
  * signing and put back for one input at a time, in its own turn. */
 typedef struct {
   input_ownership_t owner;
-  bool denied; /* policy refused this input */
+  bool denied;      /* policy refused this input */
+  bool sighash_set; /* set_sighash_all gave it SIGHASH_ALL for the pass */
   /* Refused, yet it lists a key another input is signed with. */
   bool lists_signing_key;
   struct wally_map keypaths;
@@ -61,6 +63,21 @@ static void swap_maps(struct wally_map *a, struct wally_map *b) {
 static void swap_key_origins(struct wally_psbt_input *inp, input_plan_t *plan) {
   swap_maps(&inp->keypaths, &plan->keypaths);
   swap_maps(&inp->taproot_leaf_paths, &plan->leaf_paths);
+}
+
+/* BIP375: beside silent payment outputs an input naming no sighash type is
+ * signed with SIGHASH_ALL, not taproot's SIGHASH_DEFAULT. Only the inputs we
+ * sign get the field, for the signing pass only: psbt_sign removes it after. */
+static bool set_sighash_all(struct wally_psbt *psbt, input_plan_t *plan,
+                            size_t num_inputs) {
+  for (size_t i = 0; i < num_inputs; i++) {
+    if (plan[i].denied || psbt->inputs[i].sighash)
+      continue;
+    if (wally_psbt_set_input_sighash(psbt, i, WALLY_SIGHASH_ALL) != WALLY_OK)
+      return false;
+    plan[i].sighash_set = true;
+  }
+  return true;
 }
 
 typedef struct {
@@ -261,6 +278,9 @@ size_t psbt_sign(struct wally_psbt *psbt, bool is_testnet,
   if (!signable_any)
     goto cleanup;
 
+  if (sp_psbt_has_outputs(psbt) && !set_sighash_all(psbt, plan, num_inputs))
+    goto cleanup;
+
   for (size_t i = 0; i < num_inputs; i++)
     swap_key_origins(&psbt->inputs[i], &plan[i]);
 
@@ -271,6 +291,19 @@ size_t psbt_sign(struct wally_psbt *psbt, bool is_testnet,
     if (plan[i].denied)
       continue;
 
+    if (plan[i].owner.claim.kind == CLAIM_SILENT_PAYMENT) {
+      bool signed_ok = sp_psbt_sign_input(psbt, i, is_testnet);
+      if (signed_ok)
+        signatures_added++;
+      else
+        ESP_LOGE(TAG, "Failed to sign silent payment input %zu", i);
+      if (result) {
+        result->attempted++;
+        result->signed_ok += signed_ok;
+      }
+      continue;
+    }
+
     signing_path_t paths[REGISTRY_MAX_OWN_KEYS];
     size_t num_paths = input_signing_paths(&plan[i].owner, paths);
     if (!num_paths)
@@ -279,8 +312,7 @@ size_t psbt_sign(struct wally_psbt *psbt, bool is_testnet,
     struct ext_key *keys[REGISTRY_MAX_OWN_KEYS] = {0};
     bool attempted = false;
     for (size_t p = 0; p < num_paths; p++) {
-      if (!key_get_derived_key_components(paths[p].path, paths[p].len,
-                                          &keys[p])) {
+      if (!key_get_signing_key(paths[p].path, paths[p].len, &keys[p])) {
         ESP_LOGE(TAG, "Failed to derive key %zu for input %zu", p, i);
         continue;
       }
@@ -331,6 +363,10 @@ size_t psbt_sign(struct wally_psbt *psbt, bool is_testnet,
   }
 
 cleanup:
+  /* The signatures carry their SIGHASH_ALL byte */
+  for (size_t i = 0; i < num_inputs; i++)
+    if (plan[i].sighash_set)
+      wally_psbt_set_input_sighash(psbt, i, 0);
   free(plan);
 
   return signatures_added;
@@ -367,23 +403,21 @@ static bool input_has_key_hash(const struct wally_psbt_input *in) {
   return false;
 }
 
-/* Trimmed in place of what only a signer needs and the coordinator still
- * holds: previous transactions, key origins, taproot internal keys, output
- * scripts and unknown fields. What a finalizer needs stays, so the result
- * finalizes on its own as well as combined with the PSBT that was sent: a
- * previous transaction that is the only record of the script and amount an
- * input spends, leaf scripts under a script-path signature, and key origins
- * beside a key hash, where a finalizer finds the public key it stands for.
- * The transaction stays in the version the PSBT came in: a v2 PSBT carries it
- * in its inputs and outputs, sequences and required locktimes included, and
- * its tx-modifiable flags as the signer rules left them. Nothing is
- * allocated, so nothing can fail. */
-void psbt_trim(struct wally_psbt *psbt) {
+/* Trimmed in place of what only a signer needs and the coordinator still holds:
+ * previous transactions, key origins, taproot internal keys, output scripts and
+ * unknown fields, the silent payment ones aside. What a finalizer needs stays,
+ * so the result finalizes on its own as well as combined with the PSBT that was
+ * sent: a previous transaction that is the only record of the script and amount
+ * an input spends, leaf scripts under a script-path signature, and key origins
+ * beside a key hash, where a finalizer finds the public key it stands for. The
+ * transaction stays in the version the PSBT came in: a v2 PSBT carries it in
+ * its inputs and outputs, sequences and required locktimes included, and its
+ * tx-modifiable flags as the signer rules left them. */
+bool psbt_trim(struct wally_psbt *psbt) {
   if (!psbt)
-    return;
+    return false;
 
   wally_map_clear(&psbt->global_xpubs);
-  wally_map_clear(&psbt->unknowns);
 
   for (size_t i = 0; i < psbt->num_inputs; i++) {
     struct wally_psbt_input *in = &psbt->inputs[i];
@@ -397,7 +431,6 @@ void psbt_trim(struct wally_psbt *psbt) {
       wally_map_clear(&in->taproot_leaf_hashes);
       wally_map_clear(&in->taproot_leaf_paths);
     }
-    wally_map_clear(&in->unknowns);
   }
 
   for (size_t i = 0; i < psbt->num_outputs; i++) {
@@ -409,6 +442,6 @@ void psbt_trim(struct wally_psbt *psbt) {
     wally_map_clear(&out->taproot_leaf_hashes);
     wally_map_clear(&out->taproot_leaf_paths);
     wally_map_clear(&out->taproot_tree);
-    wally_map_clear(&out->unknowns);
   }
+  return sp_psbt_trim_unknowns(psbt);
 }

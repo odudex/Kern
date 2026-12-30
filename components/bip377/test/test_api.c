@@ -364,13 +364,19 @@ static void test_encode_refusals(void) {
   r.body.unregistered.descriptor_alias = "123456789012345678901234567890123";
   CHECK(encode_status(&r) == BIP377_ERR_STRING_TOO_LONG);
 
+  response_init(&r, BIP377_MESSAGE_GET_SP_DESCRIPTOR);
+  r.body.sp_descriptor.descriptor = NULL;
+  CHECK(encode_status(&r) == BIP377_ERR_NULL_POINTER);
+  r.body.sp_descriptor.descriptor = "sp()";
+  CHECK(encode_status(&r) == BIP377_OK);
+
   /* Message types */
   response_init(&r, 0x06);
   r.is_error = true;
   r.body.error.error = BIP377_RESPONSE_ERROR_UNSUPPORTED_OPERATION;
   r.body.error.message = "x";
   CHECK(encode_status(&r) == BIP377_ERR_UNKNOWN_MESSAGE_TYPE);
-  r.message_type = 0x08;
+  r.message_type = 0x09;
   CHECK(encode_status(&r) == BIP377_ERR_UNKNOWN_MESSAGE_TYPE);
   r.message_type = BIP377_MESSAGE_SIGNING;
   CHECK(encode_status(&r) == BIP377_OK);

@@ -3,6 +3,8 @@
  */
 
 #include "psbt_review.h"
+#include "silent_payments.h"
+#include "sp_psbt.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -34,13 +36,21 @@ void psbt_review_format_claim_policy(const claim_t *claim, char *out,
   if (!claim)
     return;
 
-  if (claim->kind == CLAIM_WHITELIST) {
+  switch (claim->kind) {
+  case CLAIM_WHITELIST:
     snprintf(out, out_size, "%s @ account %u",
              ss_script_label(claim->whitelist.script),
              (unsigned)claim->whitelist.account);
-  } else if (claim->kind == CLAIM_REGISTRY && claim->registry.entry) {
-    const registry_entry_t *entry = claim->registry.entry;
-    snprintf(out, out_size, "%s", entry->label[0] ? entry->label : entry->id);
+    break;
+  case CLAIM_REGISTRY:
+    if (claim->registry.entry) {
+      const registry_entry_t *entry = claim->registry.entry;
+      snprintf(out, out_size, "%s", entry->label[0] ? entry->label : entry->id);
+    }
+    break;
+  case CLAIM_SILENT_PAYMENT:
+    snprintf(out, out_size, "Silent Payments");
+    break;
   }
 }
 
@@ -60,12 +70,18 @@ void psbt_review_classify_output(const psbt_review_input_t *inputs,
                                  psbt_review_output_t *out) {
   switch (ownership.ownership) {
   case PSBT_OWNERSHIP_OWNED_SAFE:
-    if (ownership.source.kind == CLAIM_WHITELIST) {
+    switch (ownership.source.kind) {
+    case CLAIM_WHITELIST:
       out->change_chain = (ownership.source.whitelist.chain == 1);
       out->address_index = ownership.source.whitelist.index;
-    } else {
+      break;
+    case CLAIM_REGISTRY:
       out->change_chain = (ownership.source.registry.multi_index == 1);
       out->address_index = ownership.source.registry.child_num;
+      break;
+    case CLAIM_SILENT_PAYMENT:
+      out->change_chain = ownership.source.silent_payment.is_change;
+      break;
     }
     psbt_review_format_claim_policy(&ownership.source, out->policy,
                                     sizeof(out->policy));
@@ -135,10 +151,22 @@ void psbt_review_free(psbt_review_t *data) {
       wally_free_string(data->inputs[i].address);
   free(data->inputs);
   if (data->outputs)
-    for (size_t i = 0; i < data->num_outputs; i++)
+    for (size_t i = 0; i < data->num_outputs; i++) {
       wally_free_string(data->outputs[i].address);
+      free(data->outputs[i].sp_address);
+    }
   free(data->outputs);
   memset(data, 0, sizeof(*data));
+}
+
+// The sp1 address a silent payment output pays, left NULL for other outputs
+static bool output_sp_address(const struct wally_psbt_output *output,
+                              bool is_testnet, char **out) {
+  unsigned char scan[SP_PUBKEY_LEN], spend[SP_PUBKEY_LEN];
+  *out = NULL;
+  if (!sp_output_keys(output, scan, spend))
+    return true;
+  return sp_address_alloc(scan, spend, is_testnet, out);
 }
 
 bool psbt_review_collect(const struct wally_psbt *psbt, bool is_testnet,
@@ -218,6 +246,10 @@ bool psbt_review_collect(const struct wally_psbt *psbt, bool is_testnet,
     o->address = psbt_output_destination(txo->script, txo->script_len,
                                          is_testnet, &o->dest_kind);
     o->script_len = txo->script_len;
+    if (!output_sp_address(&psbt->outputs[i], is_testnet, &o->sp_address)) {
+      wally_tx_free(tx);
+      goto fail;
+    }
     psbt_review_classify_output(out->inputs, out->num_inputs,
                                 owners->outputs[i], o);
     o->is_dust =

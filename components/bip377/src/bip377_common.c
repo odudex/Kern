@@ -15,6 +15,7 @@ bool bip377_type_is_request(uint8_t type) {
   case BIP377_MESSAGE_ADDRESS_VERIFICATION:
   case BIP377_MESSAGE_SIGNING:
   case BIP377_MESSAGE_UNREGISTER_DESCRIPTOR:
+  case BIP377_MESSAGE_GET_SP_DESCRIPTOR:
     return true;
   default:
     return false;
@@ -167,6 +168,8 @@ const char *bip377_strerror(int status) {
     return "a stable release carries a pre-release NUMBER";
   case BIP377_ERR_ECDSA_SIGNATURE_LENGTH:
     return "an ECDSA signature is longer than 73 bytes";
+  case BIP377_ERR_SP_ACCOUNT_PATH:
+    return "the path is not a BIP-352 account path";
   default:
     return "unknown error";
   }

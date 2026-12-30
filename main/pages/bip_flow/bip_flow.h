@@ -39,20 +39,12 @@ bip_flow_register_error(descriptor_validation_result_t result) {
     return BIP377_RESPONSE_ERROR_DESCRIPTOR_REGISTRATION_FAILED;
   }
 }
-// PSBT_OUT_SP_V0_INFO (BIP-375): the output pays a silent payment address
-#define BIP_FLOW_PSBT_OUT_SP_V0_INFO 0x09
-// PSBT_IN_SP_TWEAK (BIP-376): the input spends a silent payment output
-#define BIP_FLOW_PSBT_IN_SP_TWEAK 0x20
-
 // The error a descriptor body needing a capability Kern does not advertise
-// answers with, 0 when Kern takes it: a silent payment FORM 0x03 gets 0x06, a
-// musig() key 0x0E
+// answers with, 0 when Kern takes it: a musig() key gets 0x0E
 static inline uint8_t
 bip_flow_descriptor_body_error(const bip377_descriptor_body *body) {
-  if (!body)
+  if (!body || body->tag == BIP377_DESCRIPTOR_SP_KEYS)
     return 0;
-  if (body->tag == BIP377_DESCRIPTOR_SP_KEYS)
-    return BIP377_RESPONSE_ERROR_UNSUPPORTED_DESCRIPTOR_FORM;
   // A wallet policy names its musig() keys in the policy, as musig(@0,@1)
   const char *text = body->tag == BIP377_DESCRIPTOR_BIP380
                          ? body->value.bip380
@@ -87,29 +79,17 @@ bip_flow_unsupported_error(const bip377_request *request) {
   }
 }
 
-static inline bool bip_flow_map_has_key(const struct wally_map *map,
-                                        uint8_t key) {
-  for (size_t i = 0; i < map->num_items; i++) {
-    if (map->items[i].key_len == 1 && map->items[i].key[0] == key)
-      return true;
-  }
-  return false;
-}
-
-// True for a PSBT needing a capability Kern does not advertise: a silent
-// payment send or spend, or the BIP-373 fields of a MuSig2 key
+// True for a PSBT needing a capability Kern does not advertise: the BIP-373
+// fields of a MuSig2 key
 static inline bool bip_flow_psbt_is_unsupported(const struct wally_psbt *psbt) {
   for (size_t i = 0; i < psbt->num_inputs; i++) {
     const struct wally_psbt_input *in = &psbt->inputs[i];
     if (in->musig2_pubkeys.num_items || in->musig2_pubnonces.num_items ||
-        in->musig2_partial_sigs.num_items ||
-        bip_flow_map_has_key(&in->unknowns, BIP_FLOW_PSBT_IN_SP_TWEAK))
+        in->musig2_partial_sigs.num_items)
       return true;
   }
   for (size_t i = 0; i < psbt->num_outputs; i++) {
-    const struct wally_psbt_output *out = &psbt->outputs[i];
-    if (out->musig2_pubkeys.num_items ||
-        bip_flow_map_has_key(&out->unknowns, BIP_FLOW_PSBT_OUT_SP_V0_INFO))
+    if (psbt->outputs[i].musig2_pubkeys.num_items)
       return true;
   }
   return false;

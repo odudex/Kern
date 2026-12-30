@@ -22,6 +22,9 @@ static const uint8_t approval_tag[] = "kern-approval";
 /* The alias a registration is stored under, kept whole whatever the filename */
 static const uint8_t alias_tag[] = "kern-alias";
 #define ALIAS_TAG_LEN (sizeof(alias_tag) - 1)
+/* Sets the marks of silent payment account records apart from backup marks */
+static const uint8_t sp_account_tag[] = "kern-sp-account";
+#define SP_ACCOUNT_TAG_LEN (sizeof(sp_account_tag) - 1)
 static const uint8_t alias_separator[] = {0x00};
 #define APPROVAL_KEY_TAG "KERN_BIP138_APPROVAL"
 #define ALIAS_FILE_KEY_TAG "KERN_BIP138_ALIAS_FILE"
@@ -115,6 +118,13 @@ bool bip138_backup_alias_mac(const char *alias, uint8_t out[32]) {
   secure_memzero(approval, sizeof(approval));
   secure_memzero(file_key, sizeof(file_key));
   return ok;
+}
+
+bool bip138_backup_sp_account_mark(const uint8_t *record, size_t len,
+                                   uint8_t mark[BIP138_BACKUP_MARK_LEN]) {
+  const uint8_t *parts[] = {sp_account_tag, record};
+  size_t lens[] = {SP_ACCOUNT_TAG_LEN, len};
+  return approval_mac(parts, lens, 2, mark);
 }
 
 /* `descriptor` is the text of `desc`. */

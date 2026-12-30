@@ -53,7 +53,8 @@ enum bip377_message_type {
   BIP377_MESSAGE_ADDRESS_VERIFICATION = 0x04,
   BIP377_MESSAGE_SIGNING = 0x05,
   /* 0x06 is reserved */
-  BIP377_MESSAGE_UNREGISTER_DESCRIPTOR = 0x07
+  BIP377_MESSAGE_UNREGISTER_DESCRIPTOR = 0x07,
+  BIP377_MESSAGE_GET_SP_DESCRIPTOR = 0x08
 };
 
 enum bip377_capability {
@@ -193,7 +194,8 @@ enum bip377_status {
   BIP377_ERR_TAPROOT_SIGNATURE_LENGTH = 506,
   BIP377_ERR_UNREADABLE_REQUEST_ID = 510,
   BIP377_ERR_NUMBERED_STABLE_RELEASE = 511,
-  BIP377_ERR_ECDSA_SIGNATURE_LENGTH = 512
+  BIP377_ERR_ECDSA_SIGNATURE_LENGTH = 512,
+  BIP377_ERR_SP_ACCOUNT_PATH = 513
 };
 
 /* A run of bytes. A NULL ptr means the field is absent, which is distinct from
@@ -284,6 +286,11 @@ typedef struct {
   const char *descriptor_alias;
 } bip377_unregister_descriptor;
 
+/* Checked to be a BIP-352 account path, m/352'/coin'/account'. */
+typedef struct {
+  bip377_path account_path; /* from the master key */
+} bip377_get_sp_descriptor;
+
 typedef struct {
   const char *descriptor_alias;
   bip377_path derivation_path;              /* under the descriptor */
@@ -306,6 +313,7 @@ typedef union {
   bip377_verify_address verify_address;
   bip377_sign sign;
   bip377_unregister_descriptor unregister_descriptor;
+  bip377_get_sp_descriptor get_sp_descriptor;
 } bip377_request_body;
 
 typedef struct {
@@ -361,6 +369,12 @@ typedef struct {
 typedef struct {
   const char *descriptor_alias;
 } bip377_unregistered;
+
+/* SENSITIVE: the encoded response holds the scan private key too. */
+typedef struct {
+  /* BIP-392 sp([origin]spscan1...)#checksum, never spspend */
+  const char *descriptor;
+} bip377_sp_descriptor;
 
 typedef struct {
   const char *uri; /* BIP-321 payment URI for the verified address */
@@ -454,6 +468,7 @@ typedef union {
   bip377_address_uri address_uri;
   bip377_signed signed_body;
   bip377_unregistered unregistered;
+  bip377_sp_descriptor sp_descriptor;
   bip377_info info;
   bip377_error_body error;
 } bip377_response_body;

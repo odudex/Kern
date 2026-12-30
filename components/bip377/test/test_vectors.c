@@ -48,6 +48,16 @@ static const char CHILD_XPUB_HEX[] =
 static const char PUBKEY_HEX[] =
     "0339a36013301597daef41fbe593a02cc513d0b55527ec2df1050e2e8ff49c85c2";
 
+/* "abandon" eleven times then "about", account 0 */
+static const char SP_DESCRIPTOR_TESTNET[] =
+    "sp([73c5da0a/352'/1'/0']tspscan1q8pjcdy7qzlzxl44chw2tsanvzg7dtwhkqf3ns"
+    "vzmdavls2ekl8qq9qesshy6w9knddr825kqp442302zuwddh6vtqk7zqvgszace9aczgnu"
+    "qn3)#ke33wu3h";
+static const char SP_DESCRIPTOR_MAINNET[] =
+    "sp([73c5da0a/352'/0'/0']spscan1q0rnl6lft0gkpg4nsn528qgdpytfdej40atdqgr"
+    "xpqqsg8c5r8vys973ppv7y5c9cphgkzm6g4efmhhcdkazt87ggxwz3pruphc9vkkxxhtvy"
+    "ag)#429s66dn";
+
 static void unhex(const char *hex, uint8_t *out, size_t len) {
   size_t n = 0;
   uint8_t *bytes = hex_decode(hex, &n);
@@ -229,6 +239,25 @@ static void request_unregister(const vector_t *v) {
   CHECK(r->message_type == BIP377_MESSAGE_UNREGISTER_DESCRIPTOR);
   CHECK(str_is(r->body.unregister_descriptor.descriptor_alias, "main"));
   free(mem);
+}
+
+static void request_sp_descriptor(const vector_t *v, uint32_t coin) {
+  const uint32_t account[] = {H | 352, H | coin, H};
+  const bip377_request *r;
+  void *mem = decode(v, &r);
+  if (!mem)
+    return;
+  CHECK(r->message_type == BIP377_MESSAGE_GET_SP_DESCRIPTOR);
+  CHECK(path_is(r->body.get_sp_descriptor.account_path, account, 3));
+  free(mem);
+}
+
+static void request_sp_descriptor_testnet(const vector_t *v) {
+  request_sp_descriptor(v, 1);
+}
+
+static void request_sp_descriptor_mainnet(const vector_t *v) {
+  request_sp_descriptor(v, 0);
 }
 
 static void request_verify_address(const vector_t *v) {
@@ -439,6 +468,21 @@ static void response_unregistered(const vector_t *v) {
   response_init(&r, BIP377_MESSAGE_UNREGISTER_DESCRIPTOR);
   r.body.unregistered.descriptor_alias = "main";
   expect_encoding(v, &r);
+}
+
+static void response_sp_descriptor(const vector_t *v, const char *descriptor) {
+  bip377_response r;
+  response_init(&r, BIP377_MESSAGE_GET_SP_DESCRIPTOR);
+  r.body.sp_descriptor.descriptor = descriptor;
+  expect_encoding(v, &r);
+}
+
+static void response_sp_descriptor_testnet(const vector_t *v) {
+  response_sp_descriptor(v, SP_DESCRIPTOR_TESTNET);
+}
+
+static void response_sp_descriptor_mainnet(const vector_t *v) {
+  response_sp_descriptor(v, SP_DESCRIPTOR_MAINNET);
 }
 
 static void response_address_uri(const vector_t *v) {
@@ -695,6 +739,10 @@ static const case_t CASES[] = {
           response_not_registered),
     VALID("unregister_descriptor_request", request_unregister),
     VALID("unregister_descriptor_response", response_unregistered),
+    VALID("get_sp_descriptor_request_testnet", request_sp_descriptor_testnet),
+    VALID("get_sp_descriptor_response_testnet", response_sp_descriptor_testnet),
+    VALID("get_sp_descriptor_request_mainnet", request_sp_descriptor_mainnet),
+    VALID("get_sp_descriptor_response_mainnet", response_sp_descriptor_mainnet),
     VALID("address_verification_request", request_verify_address),
     VALID("address_verification_sp_request", request_verify_sp),
     VALID("address_verification_sp_request_with_por",
@@ -724,6 +772,7 @@ static const case_t CASES[] = {
           response_error_unreadable_request),
     VALID("versioning_get_keys_request_version_two", request_version_two),
     RESPONSE_DECODING("versioning_address_uri_response_version_two"),
+    RESPONSE_DECODING("versioning_get_sp_descriptor_response_version_two"),
 
     MALFORMED("invalid_magic", BIP377_ERR_INVALID_MAGIC, true),
     MALFORMED("invalid_unreadable_type_in_request",
@@ -750,6 +799,15 @@ static const case_t CASES[] = {
               BIP377_ERR_ERROR_STATUS_ON_REQUEST, true),
     MALFORMED("invalid_unregister_descriptor_alias_too_long",
               BIP377_ERR_STRING_TOO_LARGE, false),
+    MALFORMED("invalid_get_sp_descriptor_truncated", BIP377_ERR_TRUNCATED,
+              false),
+    MALFORMED("invalid_get_sp_descriptor_scan_key_path",
+              BIP377_ERR_SP_ACCOUNT_PATH, false),
+    MALFORMED("invalid_get_sp_descriptor_purpose", BIP377_ERR_SP_ACCOUNT_PATH,
+              false),
+    MALFORMED("invalid_get_sp_descriptor_account_not_hardened",
+              BIP377_ERR_SP_ACCOUNT_PATH, false),
+    RESPONSE_DECODING("invalid_get_sp_descriptor_response_nul"),
     MALFORMED("invalid_sp_keys_scan_path_and_key", BIP377_ERR_SCAN_PATH_AND_KEY,
               false),
     MALFORMED("invalid_sp_keys_no_scan", BIP377_ERR_NO_SCAN, false),

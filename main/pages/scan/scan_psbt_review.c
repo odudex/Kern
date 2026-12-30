@@ -6,6 +6,7 @@
 #include "../../core/psbt.h"
 #include "../../core/psbt_review.h"
 #include "../../core/registry.h"
+#include "../../core/sp_psbt.h"
 #include "../../core/wallet.h"
 #include "../../qr/parser.h"
 #include "../../ui/dialog.h"
@@ -14,7 +15,6 @@
 #include "../load_descriptor_storage.h"
 #include "../shared/descriptor_loader.h"
 #include "../shared/qr_scanner.h"
-#include "kern_wally.h"
 #include "psbt_sign_policy.h"
 #include "scan_internal.h"
 #include <inttypes.h>
@@ -30,7 +30,8 @@ static void psbt_desc_menu_back_cb(void);
 static void psbt_desc_qr_cb(void);
 static void psbt_desc_flash_cb(void);
 static void psbt_desc_sd_cb(void);
-static bool create_psbt_info_display(const psbt_owners_t *owners);
+static bool create_psbt_info_display(const psbt_owners_t *owners,
+                                     bool shares_only);
 
 // Fee share of the inputs at which the review screen stops calling it normal.
 #define HIGH_FEE_PERCENT 10u
@@ -75,7 +76,7 @@ void scan_psbt_resume_review(bool offer_descriptor) {
           scan_ctx.psbt, &owners, policy_reject_dismissed_cb,
           offer_descriptor ? psbt_offer_descriptor_cb : NULL,
           &policy_refusal) &&
-      !create_psbt_info_display(&owners))
+      !create_psbt_info_display(&owners, false))
     scan_psbt_fail(SCAN_PSBT_INVALID, "Invalid PSBT data", scan_ctx.return_cb,
                    0);
   psbt_review_free_owners(&owners);
@@ -158,15 +159,83 @@ static void mismatch_dialog_cb(void *user_data) {
   }
 }
 
+static scan_psbt_failure_t sp_psbt_failure(sp_psbt_result_t result) {
+  switch (result) {
+  case SP_PSBT_ERR_KEYS:
+  case SP_PSBT_ERR_CRYPTO:
+    return SCAN_PSBT_INTERNAL;
+  default:
+    return SCAN_PSBT_INVALID;
+  }
+}
+
+// Another signer still owes a share, so no output can be derived and nothing
+// may be signed (BIP375): the review offers to send our shares back alone
+static void offer_shares_only(bool is_testnet) {
+  sp_share_t *shares = NULL;
+  size_t count = 0;
+  if (!sp_psbt_shares_alloc(scan_ctx.psbt, is_testnet, &shares, &count)) {
+    scan_psbt_fail(SCAN_PSBT_INTERNAL, "Silent payment shares unavailable",
+                   scan_ctx.return_cb, 0);
+    return;
+  }
+  free(shares);
+  if (!count) {
+    scan_psbt_fail(SCAN_PSBT_NOTHING_TO_SIGN,
+                   sp_psbt_result_message(SP_PSBT_PENDING), scan_ctx.return_cb,
+                   0);
+    return;
+  }
+  psbt_owners_t owners;
+  if (!psbt_review_classify_owners(scan_ctx.psbt, is_testnet, &owners) ||
+      !create_psbt_info_display(&owners, true))
+    scan_psbt_fail(SCAN_PSBT_INVALID, "Invalid PSBT data", scan_ctx.return_cb,
+                   0);
+  psbt_review_free_owners(&owners);
+}
+
+bool scan_psbt_complete_silent_payments(void) {
+  if (!scan_ctx.psbt || !sp_psbt_has_fields(scan_ctx.psbt))
+    return false;
+  bool is_testnet = wallet_get_network() != WALLET_NETWORK_MAINNET;
+  // The signing policy gates our shares as it gates our signatures. A
+  // descriptor loaded from the expected-owned refusal would resume the
+  // signature review, not this round, so none is offered.
+  psbt_owners_t owners;
+  if (!psbt_review_classify_owners(scan_ctx.psbt, is_testnet, &owners)) {
+    scan_psbt_fail(SCAN_PSBT_INVALID, "Invalid PSBT data", scan_ctx.return_cb,
+                   0);
+    return true;
+  }
+  bool allowed = psbt_sign_policy_allows_review(scan_ctx.psbt, &owners,
+                                                policy_reject_dismissed_cb,
+                                                NULL, &policy_refusal);
+  psbt_review_free_owners(&owners);
+  if (!allowed)
+    return true;
+  sp_psbt_result_t result = sp_psbt_complete(&scan_ctx.psbt, is_testnet);
+  if (result == SP_PSBT_OK)
+    return false;
+  if (result == SP_PSBT_PENDING)
+    offer_shares_only(is_testnet);
+  else
+    scan_psbt_fail(sp_psbt_failure(result), sp_psbt_result_message(result),
+                   scan_ctx.return_cb, 0);
+  return true;
+}
+
 bool scan_psbt_check_mismatch(void) {
   if (!scan_ctx.psbt) {
     return false;
   }
 
-  scan_ctx.is_testnet = psbt_detect_network(scan_ctx.psbt);
-
   wallet_network_t wallet_net = wallet_get_network();
   bool wallet_is_testnet = (wallet_net != WALLET_NETWORK_MAINNET);
+
+  // Silent payment fields carry no key origin, so the wallet network applies
+  scan_ctx.is_testnet = sp_psbt_has_fields(scan_ctx.psbt)
+                            ? wallet_is_testnet
+                            : psbt_detect_network(scan_ctx.psbt);
 
   bool network_mismatch = (scan_ctx.is_testnet != wallet_is_testnet);
 
@@ -510,12 +579,18 @@ static void render_self_transfers(lv_obj_t *parent, const psbt_review_t *d) {
     if (out->type != PSBT_OUTPUT_SELF_TRANSFER)
       continue;
     char text[64];
-    snprintf(text, sizeof(text),
-             "%s #%u: ", out->change_chain ? "Change" : "Receive",
-             out->address_index);
+    if (out->sp_address)
+      snprintf(text, sizeof(text), "Output %zu: ", out->index);
+    else
+      snprintf(text, sizeof(text),
+               "%s #%u: ", out->change_chain ? "Change" : "Receive",
+               out->address_index);
     lv_obj_t *row = indented_amount_row(parent, text, out->value);
     if (out->policy[0])
       append_policy_note(row, "to", out->policy);
+    if (out->sp_address)
+      scan_create_address_label(parent, out->sp_address, accent_color(),
+                                ADDRESS_INDENT_PX);
     render_destination(parent, out->address, out->dest_kind, out->script_len,
                        accent_color());
   }
@@ -544,6 +619,23 @@ static void render_change(lv_obj_t *parent, const psbt_review_t *d) {
   lv_obj_set_style_margin_top(row, 15, 0);
 }
 
+/* The taproot address a silent payment lands on is derived for this
+ * transaction only, so the recipient can vouch for the sp1 address alone. */
+static void render_silent_payment_warning(lv_obj_t *parent,
+                                          const psbt_review_t *d) {
+  for (size_t i = 0; i < d->num_outputs; i++) {
+    if (d->outputs[i].type != PSBT_OUTPUT_SPEND || !d->outputs[i].sp_address)
+      continue;
+    lv_obj_t *title = section_title(
+        parent,
+        "Verify each sp1 address with its recipient. The taproot address "
+        "under it cannot be checked.",
+        error_color(), true);
+    lv_label_set_long_mode(title, LV_LABEL_LONG_WRAP);
+    return;
+  }
+}
+
 /* A titled list of every output of one kind: amount row plus address, with
  * the derivation path in the row label when the kind carries one. */
 static void render_output_group(lv_obj_t *parent, const psbt_review_t *d,
@@ -566,6 +658,9 @@ static void render_output_group(lv_obj_t *parent, const psbt_review_t *d,
     else
       snprintf(text, sizeof(text), "Output %zu: ", out->index);
     indented_amount_row(parent, text, out->value);
+    if (out->sp_address)
+      scan_create_address_label(parent, out->sp_address, color,
+                                ADDRESS_INDENT_PX);
     render_destination(parent, out->address, out->dest_kind, out->script_len,
                        color);
   }
@@ -677,7 +772,15 @@ static void render_fee_and_notes(lv_obj_t *parent, const psbt_review_t *d) {
   }
 }
 
-static bool create_psbt_info_display(const psbt_owners_t *owners) {
+static void add_shares_button_cb(lv_event_t *e) {
+  (void)e;
+  scan_psbt_export_shares();
+}
+
+// The review screen, its action adding our silent payment shares instead of
+// signing when shares_only
+static bool create_psbt_info_display(const psbt_owners_t *owners,
+                                     bool shares_only) {
   if (!scan_ctx.screen || !scan_ctx.psbt || !wallet_is_initialized())
     return false;
   if (scan_psbt_check_mismatch())
@@ -709,12 +812,23 @@ static bool create_psbt_info_display(const psbt_owners_t *owners) {
                       "Owned (non-standard path): ", true);
   render_output_group(c, &data, PSBT_OUTPUT_EXPECTED_OWNED,
                       "Expected ownership (UNVERIFIED): ", true);
+  render_silent_payment_warning(c, &data);
   render_output_group(c, &data, PSBT_OUTPUT_SPEND, "Spending: ", false);
 
   render_fee_and_notes(c, &data);
   psbt_review_free(&data);
 
-  scan_create_sign_action_row(c, scan_psbt_sign_button_cb);
+  if (shares_only) {
+    scan_create_review_note(
+        c,
+        "Other signers still owe silent payment shares, so the outputs cannot "
+        "be derived yet and nothing is signed. Add the shares of the inputs "
+        "this wallet holds?",
+        highlight_color());
+    scan_create_sign_action_row(c, "Add shares", add_shares_button_cb);
+  } else {
+    scan_create_sign_action_row(c, "Sign", scan_psbt_sign_button_cb);
+  }
   return true;
 }
 
