@@ -56,6 +56,12 @@ git clone --depth 1 --recurse-submodules --shallow-submodules -b v6.1.1 https://
 . ~/esp/esp-idf/export.sh
 ```
 
+The MuSig2 nonce cache is a Rust library, so every build, host tests and simulator included, needs [Rust](https://rustup.rs) 1.88 or later. The firmware also needs its RISC-V target:
+
+```bash
+rustup target add riscv32imafc-unknown-none-elf
+```
+
 For formatting, host tests, and the desktop simulator, Nix users can enter the development shell:
 
 ```bash

@@ -14,7 +14,9 @@ bool bip377_type_is_request(uint8_t type) {
   case BIP377_MESSAGE_REGISTER_DESCRIPTOR:
   case BIP377_MESSAGE_ADDRESS_VERIFICATION:
   case BIP377_MESSAGE_SIGNING:
+  case BIP377_MESSAGE_NONCE_PREPARATION:
   case BIP377_MESSAGE_UNREGISTER_DESCRIPTOR:
+  case BIP377_MESSAGE_GET_SP_DESCRIPTOR:
     return true;
   default:
     return false;
@@ -161,12 +163,20 @@ const char *bip377_strerror(int status) {
     return "FINGERPRINT is present while STATE is not ready";
   case BIP377_ERR_TAPROOT_SIGNATURE_LENGTH:
     return "a taproot signature is neither 64 nor 65 bytes";
+  case BIP377_ERR_ZERO_MAX_INPUTS:
+    return "MAX_INPUTS is zero";
+  case BIP377_ERR_REVERSED_EXPRESSION_RANGE:
+    return "START is above END";
+  case BIP377_ERR_SESSION_REF_WITHOUT_ID:
+    return "SESSION_REF is present without SESSION_ID";
   case BIP377_ERR_UNREADABLE_REQUEST_ID:
     return "the reply to an unreadable request carries REQUEST_ID 0x0000";
   case BIP377_ERR_NUMBERED_STABLE_RELEASE:
     return "a stable release carries a pre-release NUMBER";
   case BIP377_ERR_ECDSA_SIGNATURE_LENGTH:
     return "an ECDSA signature is longer than 73 bytes";
+  case BIP377_ERR_SP_ACCOUNT_PATH:
+    return "the path is not a BIP-352 account path";
   default:
     return "unknown error";
   }

@@ -37,6 +37,8 @@ extern "C" {
 #define BIP377_MUSIG_PARTIAL_SIG_LEN 32
 #define BIP377_TAP_LEAF_HASH_LEN 32
 #define BIP377_DLEQ_PROOF_LEN 64
+#define BIP377_SESSION_ID_LEN 4
+#define BIP377_SESSION_REF_LEN 4
 #define BIP377_SCHNORR_SIGNATURE_LEN 64 /* 65 with a sighash type byte */
 #define BIP377_ECDSA_SIGNATURE_MAX_LEN 73
 
@@ -52,8 +54,9 @@ enum bip377_message_type {
   BIP377_MESSAGE_REGISTER_DESCRIPTOR = 0x03,
   BIP377_MESSAGE_ADDRESS_VERIFICATION = 0x04,
   BIP377_MESSAGE_SIGNING = 0x05,
-  /* 0x06 is reserved */
-  BIP377_MESSAGE_UNREGISTER_DESCRIPTOR = 0x07
+  BIP377_MESSAGE_NONCE_PREPARATION = 0x06,
+  BIP377_MESSAGE_UNREGISTER_DESCRIPTOR = 0x07,
+  BIP377_MESSAGE_GET_SP_DESCRIPTOR = 0x08
 };
 
 enum bip377_capability {
@@ -64,7 +67,8 @@ enum bip377_capability {
   BIP377_CAPABILITY_SILENT_PAYMENT_SENDS = 1u << 4,
   BIP377_CAPABILITY_SILENT_PAYMENT_ACCOUNTS = 1u << 5,
   BIP377_CAPABILITY_UNREGISTER_DESCRIPTOR = 1u << 6,
-  BIP377_CAPABILITY_MUSIG2 = 1u << 7
+  BIP377_CAPABILITY_MUSIG2 = 1u << 7,
+  BIP377_CAPABILITY_NONCE_CACHE = 1u << 8
 };
 
 /* Open: any other value is a newer state, which a reader counts as not
@@ -191,9 +195,13 @@ enum bip377_status {
   BIP377_ERR_MAX_ALIAS_TOO_LARGE = 504,
   BIP377_ERR_FINGERPRINT_WHEN_NOT_READY = 505,
   BIP377_ERR_TAPROOT_SIGNATURE_LENGTH = 506,
+  BIP377_ERR_ZERO_MAX_INPUTS = 507,
+  BIP377_ERR_REVERSED_EXPRESSION_RANGE = 508,
+  BIP377_ERR_SESSION_REF_WITHOUT_ID = 509,
   BIP377_ERR_UNREADABLE_REQUEST_ID = 510,
   BIP377_ERR_NUMBERED_STABLE_RELEASE = 511,
-  BIP377_ERR_ECDSA_SIGNATURE_LENGTH = 512
+  BIP377_ERR_ECDSA_SIGNATURE_LENGTH = 512,
+  BIP377_ERR_SP_ACCOUNT_PATH = 513
 };
 
 /* A run of bytes. A NULL ptr means the field is absent, which is distinct from
@@ -284,6 +292,11 @@ typedef struct {
   const char *descriptor_alias;
 } bip377_unregister_descriptor;
 
+/* Checked to be a BIP-352 account path, m/352'/coin'/account'. */
+typedef struct {
+  bip377_path account_path; /* from the master key */
+} bip377_get_sp_descriptor;
+
 typedef struct {
   const char *descriptor_alias;
   bip377_path derivation_path;              /* under the descriptor */
@@ -300,12 +313,30 @@ typedef struct {
   bool accept_trimmed;
 } bip377_sign;
 
+/* Checked: max_inputs is at least 1, end is not below start, and a session_ref
+ * comes with its session_id. */
+typedef struct {
+  bool has_session_id; /* false: the signer draws one */
+  uint8_t session_id[BIP377_SESSION_ID_LEN];
+  bool has_session_ref;
+  uint8_t session_ref[BIP377_SESSION_REF_LEN];
+  const bip377_descriptor *descriptor; /* NULL when absent */
+  uint32_t max_inputs;
+  bip377_path derivation_path; /* from the master key */
+  /* key expression indexes, both included; start alone without end */
+  uint32_t start;
+  bool has_end;
+  uint32_t end;
+} bip377_prepare_nonces;
+
 typedef union {
   bip377_get_keys get_keys;
   bip377_register_descriptor register_descriptor;
   bip377_verify_address verify_address;
   bip377_sign sign;
   bip377_unregister_descriptor unregister_descriptor;
+  bip377_prepare_nonces prepare_nonces;
+  bip377_get_sp_descriptor get_sp_descriptor;
 } bip377_request_body;
 
 typedef struct {
@@ -361,6 +392,31 @@ typedef struct {
 typedef struct {
   const char *descriptor_alias;
 } bip377_unregistered;
+
+/* BIP-327 public nonce. */
+typedef struct {
+  uint8_t bytes[BIP377_MUSIG_PUB_NONCE_LEN];
+} bip377_pub_nonce;
+
+typedef struct {
+  const bip377_pub_nonce *ptr;
+  size_t len;
+} bip377_pub_nonce_list;
+
+/* nonces: (end - start + 1) * max_inputs entries, the one for key expression j
+ * and input i at (j - start) * max_inputs + i. */
+typedef struct {
+  uint8_t has_session; /* 1 only for a session this request initialized */
+  uint8_t session_id[BIP377_SESSION_ID_LEN];
+  uint8_t session_ref[BIP377_SESSION_REF_LEN];
+  bip377_pub_nonce_list nonces;
+} bip377_nonces_prepared;
+
+/* SENSITIVE: the encoded response holds the scan private key too. */
+typedef struct {
+  /* BIP-392 sp([origin]spscan1...)#checksum, never spspend */
+  const char *descriptor;
+} bip377_sp_descriptor;
 
 typedef struct {
   const char *uri; /* BIP-321 payment URI for the verified address */
@@ -454,6 +510,8 @@ typedef union {
   bip377_address_uri address_uri;
   bip377_signed signed_body;
   bip377_unregistered unregistered;
+  bip377_nonces_prepared nonces_prepared;
+  bip377_sp_descriptor sp_descriptor;
   bip377_info info;
   bip377_error_body error;
 } bip377_response_body;

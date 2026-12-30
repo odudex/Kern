@@ -42,6 +42,9 @@
               pkgs.cmake
               pkgs.gnumake
               pkgs.just
+              # The MuSig2 nonce cache is a Rust library.
+              pkgs.cargo
+              pkgs.rustc
               # The simulator fetches LVGL with FetchContent, which runs git.
               pkgs.git
               # nproc, used by the simulator recipes, is GNU-only.

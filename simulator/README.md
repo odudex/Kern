@@ -15,6 +15,8 @@ your main workstation.
 
 ## Prerequisites
 
+[Rust](https://rustup.rs) 1.88 or later, for the MuSig2 nonce cache.
+
 ### Linux (Debian/Ubuntu)
 
 ```bash

@@ -92,8 +92,8 @@ KERN_WARN_UNUSED_RESULT bool registry_deregister_at(size_t index);
 /* Adds a session entry for a descriptor descriptor_validate_keyed_parsed
  * accepted, persisting it when `persist`. Takes ownership of `desc`, parsed for
  * the wallet's network, whose first own key (an xpub with a 1 to
- * MAX_KEYPATH_ORIGIN_DEPTH step origin) is `key_index`. Frees `desc` on
- * failure. */
+ * MAX_KEYPATH_ORIGIN_DEPTH step origin, or a musig() with such a participant)
+ * is `key_index`. Frees `desc` on failure. */
 KERN_WARN_UNUSED_RESULT bool
 registry_add_parsed(const char *id, struct wally_descriptor *desc,
                     size_t key_index, storage_location_t loc, bool persist);
@@ -117,10 +117,38 @@ KERN_WARN_UNUSED_RESULT bool registry_persist(const char *id, const char *name);
  * registrations do not take a name. */
 KERN_WARN_UNUSED_RESULT bool registry_name_registered(const char *name);
 
+/* Silent payment account registrations: aliases naming the loaded seed's
+ * BIP-352 spend key on the wallet network, with our scan key or the one not
+ * ours it was registered with, always stored on flash and loaded by
+ * registry_init. An alias names a descriptor or an account, not both. */
+KERN_WARN_UNUSED_RESULT bool registry_sp_alias_exists(const char *alias);
+/* `scan_key` is the 32-byte scan key of an account whose scan key is not
+ * ours, NULL for ours. */
+KERN_WARN_UNUSED_RESULT bool
+registry_add_sp_alias(const char *alias, const unsigned char *scan_key);
+/* The scan key `alias` was registered with when not ours, else NULL */
+KERN_WARN_UNUSED_RESULT const unsigned char *
+registry_sp_alias_scan_key(const char *alias);
+KERN_WARN_UNUSED_RESULT size_t registry_sp_alias_count(void);
+KERN_WARN_UNUSED_RESULT const char *registry_sp_alias_get(size_t i);
+/* Deletes the alias's record from flash and forgets it. Failure leaves it
+ * intact. */
+KERN_WARN_UNUSED_RESULT bool registry_sp_alias_deregister_at(size_t i);
 /* Removes the registration `alias` names, and only it: its descriptor entry
- * with its backup on flash when it has one. False for an unknown alias;
- * failure leaves the registration intact. */
+ * with its backup on flash when it has one, or its silent payment account
+ * record. False for an unknown alias; failure leaves the registration
+ * intact. */
 KERN_WARN_UNUSED_RESULT bool registry_unregister(const char *alias);
+/* Names a scan key not ours that the current request pairs with our spend
+ * key, until registry_sp_clear_named_scan_keys(). False when there is no room
+ * left. */
+KERN_WARN_UNUSED_RESULT bool
+registry_sp_name_scan_key(const unsigned char *scan_key);
+void registry_sp_clear_named_scan_keys(void);
+/* The scan keys not ours of our spend key's accounts: those registered, then
+ * those the current request names. NULL past the last. */
+KERN_WARN_UNUSED_RESULT const unsigned char *
+registry_sp_scan_key_get(size_t pos);
 
 /* True when `entry` pays the same scripts as `desc` (see
  * registry_session_has_duplicate_scripts). */
@@ -146,7 +174,8 @@ registry_session_has_duplicate_scripts(const struct wally_descriptor *desc,
                                        char *out_id, size_t out_id_size);
 
 void registry_clear(void);
-/* Clears the session and registers every flash backup the loaded key opens. */
+/* Clears the session and registers every flash backup the loaded key opens,
+ * and the silent payment aliases of the loaded seed. */
 void registry_init(void);
 /* Backups registered on this device that the last registry_init skipped
  * because they no longer pass keyed validation (other-network ones aside). */
@@ -155,6 +184,10 @@ KERN_WARN_UNUSED_RESULT size_t registry_rejected_count(void);
  * generate is claimed by the entry a request names. No-op for an unknown id. */
 void registry_prefer(const char *id);
 void registry_clear_preferred(void);
+/* The entry at `pos` in match order: the preferred entries, then the others,
+ * both in registry order. NULL past the last entry. */
+KERN_WARN_UNUSED_RESULT const registry_entry_t *
+registry_match_order_get(size_t pos);
 /* Next (entry, multipath group), entries in match order, under which
  * `keypath` (fingerprint, then path) is one of the entry's own keys: some own
  * key's origin followed by its child path expanded at that group and some

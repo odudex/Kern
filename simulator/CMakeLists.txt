@@ -54,13 +54,14 @@ set(WALLY_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../components/libwally-core)
 add_library(wally STATIC
     ${WALLY_DIR}/kern_wally.c
     ../components/secure_memory/secret_alloc.c
-    ${WALLY_DIR}/upstream/src/amalgamation/combined.c
+    ${WALLY_DIR}/kern_combined.c
 )
 set_target_properties(wally PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(wally PUBLIC
     ../components/secure_memory/include
     ${WALLY_DIR}
     ${WALLY_DIR}/upstream/include
+    ${WALLY_DIR}/upstream/src/secp256k1/include
 )
 
 target_include_directories(wally PRIVATE
@@ -73,8 +74,6 @@ target_include_directories(wally PRIVATE
 
 target_compile_definitions(wally PRIVATE
     BUILD_MINIMAL=1
-    # Standard libsecp256k1: drops MuSig2 + ecdsa-s2c/anti-exfil (unused by Kern).
-    BUILD_STANDARD_SECP=1
     ECMULT_WINDOW_SIZE=8
 )
 
@@ -174,6 +173,7 @@ set(APP_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/dice_mnemonic.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/base43.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/descriptor_validator.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/descriptor_keys.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/miniscript_policy.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/multisig_setup.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/key.c
@@ -184,6 +184,8 @@ set(APP_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/psbt_classify.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/psbt_sign.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/psbt_gate.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/musig_psbt.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/nonce_cache.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/psbt_parse.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/psbt_review.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/ss_whitelist.c
@@ -193,6 +195,7 @@ set(APP_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/bip138_backup.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/descriptor_checksum.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/descriptor_type.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/musig_leaves.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/bip32_path.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/script_templates.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/address_match.c
@@ -201,6 +204,9 @@ set(APP_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/secp_hardening.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/crypto_init.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/self_test.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/dleq.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/silent_payments.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/sp_psbt.c
     # Shared zlib adapter used by KEF and BBQr
     ${CMAKE_CURRENT_SOURCE_DIR}/../components/deflate_codec/src/deflate_codec.c
     # bbqr (multi-part QR encoding)
@@ -397,6 +403,24 @@ target_link_libraries(lvgl PUBLIC
     ${SDL2_LIBRARIES}
 )
 
+# --- bip_nonces_cache: the firmware's Rust staticlib, built for the host. The
+# MuSig2 signer reaches its nonce cache sessions through it. ---
+set(NONCES_CACHE_TARGET_DIR ${CMAKE_CURRENT_BINARY_DIR}/kern_bip_nonces_cache)
+set(NONCES_CACHE_LIB ${NONCES_CACHE_TARGET_DIR}/release/${CMAKE_STATIC_LIBRARY_PREFIX}kern_bip_nonces_cache${CMAKE_STATIC_LIBRARY_SUFFIX})
+find_program(CARGO_EXECUTABLE cargo REQUIRED)
+# Always runs: cargo tracks the crate sources and only relinks on a change
+add_custom_target(bip_nonces_cache_rust
+    COMMAND ${CMAKE_COMMAND} -E env CARGO_TARGET_DIR=${NONCES_CACHE_TARGET_DIR}
+            ${CARGO_EXECUTABLE} build --release
+            --manifest-path ${CMAKE_CURRENT_SOURCE_DIR}/../components/bip_nonces_cache/Cargo.toml
+    BYPRODUCTS ${NONCES_CACHE_LIB}
+    COMMENT "Building bip_nonces_cache for the host"
+    VERBATIM
+)
+add_library(kern_bip_nonces_cache STATIC IMPORTED GLOBAL)
+set_target_properties(kern_bip_nonces_cache PROPERTIES IMPORTED_LOCATION ${NONCES_CACHE_LIB})
+add_dependencies(kern_bip_nonces_cache bip_nonces_cache_rust)
+
 add_executable(kern_simulator
     ${SIM_SOURCES}
     ${STUB_SOURCES}
@@ -434,6 +458,7 @@ target_include_directories(kern_simulator PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../components/bbqr/src
     ${CMAKE_CURRENT_SOURCE_DIR}/../components/bip138/include
     ${CMAKE_CURRENT_SOURCE_DIR}/../components/bip377/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/../components/bip_nonces_cache/upstream/bip-nonces-cache-ll/include
     ${CMAKE_CURRENT_SOURCE_DIR}/../components/deflate_codec/src
     ${CMAKE_CURRENT_SOURCE_DIR}/../components/k_quirc/include
     ${CMAKE_CURRENT_SOURCE_DIR}/../components/k_quirc/src
@@ -498,6 +523,8 @@ target_link_libraries(kern_simulator PRIVATE
     Threads::Threads
     m
     wally
+    kern_bip_nonces_cache
+    ${CMAKE_DL_LIBS}
     ${MBEDTLS_LIB}
     ${MBEDCRYPTO_LIB}
     ${MBEDX509_LIB}

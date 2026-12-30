@@ -3,10 +3,14 @@
 #include "../../core/address_match.h"
 #include "../../core/bip32_path.h"
 #include "../../core/key.h"
+#include "../../core/musig_psbt.h"
+#include "../../core/nonce_cache.h"
 #include "../../core/payload_classify.h"
 #include "../../core/psbt.h"
 #include "../../core/registry.h"
 #include "../../core/settings.h"
+#include "../../core/silent_payments.h"
+#include "../../core/sp_psbt.h"
 #include "../../core/storage.h"
 #include "../../core/wallet.h"
 #include "../../project.h"
@@ -25,12 +29,12 @@
 #include <bip377.h>
 #include <esp_app_desc.h>
 #include <inttypes.h>
-#include <kern_wally.h>
 #include <sdkconfig.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <wally_bip32.h>
 #include <wally_core.h>
 #include <wally_descriptor.h>
@@ -43,7 +47,10 @@
    BIP377_CAPABILITY_BIP388_WALLET_POLICIES |                                  \
    BIP377_CAPABILITY_MINISCRIPT_SEGWIT_V0 |                                    \
    BIP377_CAPABILITY_MINISCRIPT_TAPROOT |                                      \
-   BIP377_CAPABILITY_UNREGISTER_DESCRIPTOR)
+   BIP377_CAPABILITY_SILENT_PAYMENT_SENDS |                                    \
+   BIP377_CAPABILITY_SILENT_PAYMENT_ACCOUNTS |                                 \
+   BIP377_CAPABILITY_UNREGISTER_DESCRIPTOR | BIP377_CAPABILITY_MUSIG2 |        \
+   BIP377_CAPABILITY_NONCE_CACHE)
 
 // Largest complete BIP 377 MESSAGE the BBQr transport accepts: hex BBQr takes
 // two chars per byte (QR_PARSER_MAX_STORED_BYTES / 2) and compressed BBQr caps
@@ -96,6 +103,7 @@ bool bip_flow_can_handle(const uint8_t *data, size_t len) {
 
 static void cleanup_request(void) {
   registry_clear_preferred();
+  registry_sp_clear_named_scan_keys();
   free(ctx.request_mem);
   ctx.request_mem = NULL;
   ctx.request = NULL;
@@ -145,7 +153,8 @@ static bool show_response_sized(bip377_response *response,
   bool shown = qr_viewer_page_create_with_binary(
       ctx.parent, encoded, encoded_len, !settings_get_response_compression(),
       density_divisor, "Response QR", done_cb);
-  free(encoded);
+  // A Get SP Descriptor response holds the scan private key
+  SECURE_FREE_BUFFER(encoded, encoded_len);
   if (!shown) {
     bip_flow_cleanup();
     dialog_show_error_timeout("Failed to display response", ctx.return_cb, 0);
@@ -316,6 +325,14 @@ static void get_keys_confirm_cb(bool confirmed, void *user_data) {
   free_keys(keys, n);
 }
 
+// The error of a request for keys of the network Kern is not on
+static void show_other_network_error(void) {
+  show_error_response(BIP377_RESPONSE_ERROR_NETWORK_MISMATCH,
+                      wallet_is_testnet()
+                          ? "Request is for Mainnet. Switch network first."
+                          : "Request is for Testnet. Switch network first.");
+}
+
 static bool get_keys_on_wallet_network(const bip377_path_list *keys) {
   for (size_t i = 0; i < keys->len; i++)
     if (!wallet_path_on_network(keys->ptr[i].ptr, keys->ptr[i].len))
@@ -422,10 +439,7 @@ static size_t append_key_request_paths(char *msg, size_t msg_size, size_t off,
 static void handle_get_keys(void) {
   const bip377_get_keys *req = &ctx.request->body.get_keys;
   if (!get_keys_on_wallet_network(&req->keys)) {
-    show_error_response(BIP377_RESPONSE_ERROR_NETWORK_MISMATCH,
-                        wallet_is_testnet()
-                            ? "Request is for Mainnet. Switch network first."
-                            : "Request is for Testnet. Switch network first.");
+    show_other_network_error();
     return;
   }
   if (req->keys.len > BIP_FLOW_MAX_KEYS) {
@@ -439,6 +453,50 @@ static void handle_get_keys(void) {
       snprintf(msg, sizeof(msg), "Export %zu public key(s)?\n", req->keys.len);
   append_key_request_paths(msg, sizeof(msg), off, &req->keys);
   dialog_show_confirm(msg, get_keys_confirm_cb, NULL, DIALOG_STYLE_OVERLAY);
+}
+
+static void get_sp_descriptor_confirm_cb(bool confirmed, void *user_data) {
+  (void)user_data;
+  if (!confirmed) {
+    show_silent_error_response(BIP377_RESPONSE_ERROR_USER_DECLINED, "Declined");
+    return;
+  }
+  char *descriptor = NULL;
+  if (!sp_descriptor_alloc(wallet_is_testnet(), &descriptor)) {
+    show_error_response(BIP377_RESPONSE_ERROR_INTERNAL, "Descriptor failed");
+    return;
+  }
+  bip377_response response;
+  fill_response_header(&response);
+  response.body.sp_descriptor.descriptor = descriptor;
+  show_response(&response);
+  SECURE_FREE_STRING(descriptor);
+}
+
+static void handle_get_sp_descriptor(void) {
+  const bip377_path *path = &ctx.request->body.get_sp_descriptor.account_path;
+  if (!wallet_path_on_network(path->ptr, path->len)) {
+    show_other_network_error();
+    return;
+  }
+  if (!sp_path_is_account(path->ptr, path->len, wallet_is_testnet())) {
+    show_error_response(BIP377_RESPONSE_ERROR_MALFORMED_REQUEST,
+                        "Only silent payment account 0 is supported");
+    return;
+  }
+  char account[32];
+  if (!bip32_path_format(path->ptr, path->len, account, sizeof(account))) {
+    show_error_response(BIP377_RESPONSE_ERROR_INTERNAL, "Descriptor failed");
+    return;
+  }
+  char msg[256];
+  snprintf(msg, sizeof(msg),
+           "Export silent payment descriptor?\n\n%s\n\n"
+           "It holds the scan private key: whoever has it sees every payment "
+           "this account receives, but cannot spend them.",
+           account);
+  dialog_show_confirm(msg, get_sp_descriptor_confirm_cb, NULL,
+                      DIALOG_STYLE_OVERLAY);
 }
 
 static char *request_descriptor_alloc(const bip377_descriptor_body *body) {
@@ -505,15 +563,16 @@ register_error_message(descriptor_validation_result_t result) {
 }
 
 // The registration status of the request's alias: a descriptor, stored or
-// for the session
+// for the session, or our silent payment account, always stored
 static void answer_registration(void) {
   const char *alias = ctx.request->body.register_descriptor.descriptor_alias;
   const registry_entry_t *entry = registry_find_by_id(alias);
+  bool sp_account = registry_sp_alias_exists(alias);
   bip377_response response;
   fill_response_header(&response);
   response.body.registration.descriptor_alias = alias;
-  response.body.registration.registered = entry != NULL;
-  response.body.registration.stored = entry && entry->persisted;
+  response.body.registration.registered = entry || sp_account;
+  response.body.registration.stored = (entry && entry->persisted) || sp_account;
   show_response(&response);
 }
 
@@ -570,8 +629,9 @@ static bool entry_pays_descriptor(const registry_entry_t *entry,
 static void register_descriptor(const registry_entry_t *entry,
                                 const char *descriptor) {
   const char *alias = ctx.request->body.register_descriptor.descriptor_alias;
-  if (entry &&
-      (entry->persisted || !entry_pays_descriptor(entry, descriptor))) {
+  if ((entry &&
+       (entry->persisted || !entry_pays_descriptor(entry, descriptor))) ||
+      registry_sp_alias_exists(alias)) {
     show_alias_taken_error();
     return;
   }
@@ -600,6 +660,8 @@ static void register_descriptor(const registry_entry_t *entry,
                                            register_validation_cb, NULL);
 }
 
+static void register_sp_account(const bip377_register_descriptor *req);
+
 // Without a descriptor the request only asks whether the alias is registered
 static void handle_register(void) {
   const bip377_register_descriptor *req =
@@ -607,6 +669,10 @@ static void handle_register(void) {
   const registry_entry_t *entry = registry_find_by_id(req->descriptor_alias);
   if (!req->descriptor) {
     answer_registration();
+    return;
+  }
+  if (req->descriptor->tag == BIP377_DESCRIPTOR_SP_KEYS) {
+    register_sp_account(req);
     return;
   }
   char *descriptor = request_descriptor_alloc(req->descriptor);
@@ -667,6 +733,96 @@ static uint8_t resolve_descriptor(const char *alias,
   wally_descriptor_free(parsed);
   free(descriptor);
   return *entry_out ? 0 : BIP377_RESPONSE_ERROR_UNKNOWN_DESCRIPTOR_ALIAS;
+}
+
+// Whose account the request's silent payment keys are
+static sp_account_t request_sp_account(const bip377_sp_keys *sp) {
+  bool scan_by_path = sp->scan_kind == BIP377_SCAN_PATH;
+  return sp_account_classify(
+      sp->fingerprint, sp->spend_path.ptr, sp->spend_path.len,
+      scan_by_path ? sp->scan.path.ptr : NULL,
+      scan_by_path ? sp->scan.path.len : 0, scan_by_path ? NULL : sp->scan.key,
+      wallet_is_testnet());
+}
+
+// The scan key of an account whose scan key is not ours, else NULL
+static const unsigned char *scan_key_not_ours(const bip377_sp_keys *sp,
+                                              sp_account_t account) {
+  return account == SP_ACCOUNT_FOREIGN_SCAN ? sp->scan.key : NULL;
+}
+
+// True for an account of our spend key, else the error is answered
+static bool sp_account_ok(sp_account_t account) {
+  switch (account) {
+  case SP_ACCOUNT_OURS:
+  case SP_ACCOUNT_FOREIGN_SCAN:
+    return true;
+  case SP_ACCOUNT_OTHER_NETWORK:
+    show_error_response(BIP377_RESPONSE_ERROR_NETWORK_MISMATCH,
+                        "Silent payment account is for another network");
+    return false;
+  case SP_ACCOUNT_NOT_OURS:
+    show_error_response(BIP377_RESPONSE_ERROR_DESCRIPTOR_REGISTRATION_FAILED,
+                        "Not this device's silent payment account");
+    return false;
+  case SP_ACCOUNT_BAD_SCAN_KEY:
+    show_error_response(BIP377_RESPONSE_ERROR_MALFORMED_REQUEST,
+                        "Invalid scan key");
+    return false;
+  case SP_ACCOUNT_ERR_KEYS:
+  default:
+    show_error_response(BIP377_RESPONSE_ERROR_INTERNAL, "Key failed");
+    return false;
+  }
+}
+
+static void sp_register_confirm_cb(bool confirmed, void *user_data) {
+  (void)user_data;
+  if (!confirmed) {
+    show_error_response(BIP377_RESPONSE_ERROR_USER_DECLINED, "Declined");
+    return;
+  }
+  const bip377_register_descriptor *req =
+      &ctx.request->body.register_descriptor;
+  const bip377_sp_keys *sp = &req->descriptor->value.sp_keys;
+  if (!registry_add_sp_alias(req->descriptor_alias,
+                             scan_key_not_ours(sp, request_sp_account(sp)))) {
+    show_error_response(BIP377_RESPONSE_ERROR_INTERNAL,
+                        "Storing the registration failed");
+    return;
+  }
+  answer_registration();
+}
+
+// Registers the request's alias for our silent payment spend key with our
+// scan key or the one the request gives, so later requests may name the
+// account by its alias alone
+static void register_sp_account(const bip377_register_descriptor *req) {
+  const bip377_sp_keys *sp = &req->descriptor->value.sp_keys;
+  const char *alias = req->descriptor_alias;
+  sp_account_t account = request_sp_account(sp);
+  if (!sp_account_ok(account))
+    return;
+  if (registry_find_by_id(alias) || registry_sp_alias_exists(alias)) {
+    show_alias_taken_error();
+    return;
+  }
+  if (strlen(alias) >= REGISTRY_ID_MAX_LEN) {
+    show_error_response(BIP377_RESPONSE_ERROR_DESCRIPTOR_REGISTRATION_FAILED,
+                        "Alias too long");
+    return;
+  }
+  if (registry_sp_alias_count() >= REGISTRY_MAX_ENTRIES) {
+    show_error_response(BIP377_RESPONSE_ERROR_DESCRIPTOR_REGISTRATION_FAILED,
+                        "No room for another silent payment account");
+    return;
+  }
+  char msg[128];
+  snprintf(
+      msg, sizeof(msg), "Register silent payment keys?\n\nAlias: %s%s", alias,
+      scan_key_not_ours(sp, account) ? "\nScan key: external, not this device's"
+                                     : "");
+  dialog_show_confirm(msg, sp_register_confirm_cb, NULL, DIALOG_STYLE_OVERLAY);
 }
 
 static void show_descriptor_error(uint8_t error) {
@@ -922,13 +1078,100 @@ static void verify_descriptor_address(const bip377_verify_address *req) {
   show_verified_address(address, "bitcoin:", caption);
 }
 
+static void verify_sp_address_with(const bip377_verify_address *req,
+                                   const unsigned char *scan_secret,
+                                   const unsigned char *spend_pubkey) {
+  char *address = NULL;
+  switch (sp_account_address_alloc(
+      scan_secret, spend_pubkey, req->derivation_path.ptr,
+      req->derivation_path.len, wallet_is_testnet(), &address)) {
+  case SP_ADDRESS_OK:
+    break;
+  case SP_ADDRESS_ERR_LABEL:
+    show_error_response(BIP377_RESPONSE_ERROR_MALFORMED_REQUEST,
+                        "Label must be one step m >= 1");
+    return;
+  case SP_ADDRESS_ERR_KEY:
+    show_error_response(BIP377_RESPONSE_ERROR_MALFORMED_REQUEST,
+                        "Invalid scan key");
+    return;
+  case SP_ADDRESS_ERR_ALLOC:
+  default:
+    show_error_response(BIP377_RESPONSE_ERROR_INTERNAL, "Address failed");
+    return;
+  }
+  if (req->address && strcasecmp(req->address, address) != 0) {
+    free(address);
+    show_error_response(BIP377_RESPONSE_ERROR_ADDRESS_MISMATCH,
+                        "Address mismatch");
+    return;
+  }
+  char caption[sizeof(pending_verify_caption)];
+  if (req->derivation_path.len == 1)
+    snprintf(caption, sizeof(caption), "%s label %" PRIu32,
+             req->descriptor_alias, req->derivation_path.ptr[0]);
+  else
+    snprintf(caption, sizeof(caption), "%s base address",
+             req->descriptor_alias);
+  show_verified_address(address, "bitcoin:?sp=", caption);
+}
+
+// An address with the HRP of a network the wallet is not on
+static bool sp_address_on_other_network(const char *address) {
+  static const char *const hrps[] = {SP_HRP_MAINNET, SP_HRP_TESTNET,
+                                     SP_HRP_REGTEST};
+  const char *own = sp_address_hrp(wallet_is_testnet());
+  for (size_t i = 0; i < sizeof(hrps) / sizeof(hrps[0]); i++) {
+    size_t len = strlen(hrps[i]);
+    if (strcmp(hrps[i], own) != 0 && strncasecmp(address, hrps[i], len) == 0 &&
+        address[len] == '1')
+      return true;
+  }
+  return false;
+}
+
+// The address of our spend key with our scan key, or with `scan_key` when
+// not NULL
+static void verify_own_sp_address(const bip377_verify_address *req,
+                                  const unsigned char *scan_key) {
+  if (req->address && sp_address_on_other_network(req->address)) {
+    show_error_response(BIP377_RESPONSE_ERROR_NETWORK_MISMATCH,
+                        "Address is for another network");
+    return;
+  }
+  struct sp_keys keys;
+  if (!sp_account_keys_derive(wallet_is_testnet(), scan_key, &keys)) {
+    show_error_response(BIP377_RESPONSE_ERROR_INTERNAL, "Key failed");
+    return;
+  }
+  verify_sp_address_with(req, keys.scan_secret, keys.spend_pubkey);
+  sp_keys_wipe(&keys);
+}
+
+// The spend key must be ours, the scan key ours or the one the request gives
+static void verify_sp_address(const bip377_verify_address *req) {
+  const bip377_sp_keys *sp = &req->descriptor->value.sp_keys;
+  sp_account_t account = request_sp_account(sp);
+  if (sp_account_ok(account))
+    verify_own_sp_address(req, scan_key_not_ours(sp, account));
+}
+
+// A registered alias names what it was registered for, whatever the body
 static void handle_verify(void) {
   const bip377_verify_address *req = &ctx.request->body.verify_address;
   if (req->proof.ptr) {
     show_foreign_proof_error();
     return;
   }
-  verify_descriptor_address(req);
+  bool sp_body =
+      req->descriptor && req->descriptor->tag == BIP377_DESCRIPTOR_SP_KEYS;
+  if (registry_sp_alias_exists(req->descriptor_alias))
+    verify_own_sp_address(req,
+                          registry_sp_alias_scan_key(req->descriptor_alias));
+  else if (sp_body && !registry_find_by_id(req->descriptor_alias))
+    verify_sp_address(req);
+  else
+    verify_descriptor_address(req);
 }
 
 static void free_signature_list(bip377_signature *signatures, size_t len) {
@@ -982,6 +1225,82 @@ static bool map_contains_key(const struct wally_map *map,
                              const unsigned char *key, size_t key_len) {
   size_t found = 0;
   return wally_map_find(map, key, key_len, &found) == WALLY_OK && found > 0;
+}
+
+#define MUSIG_KEY_LEN (2 * BIP377_PUBLIC_KEY_LEN)
+#define MUSIG_LEAF_KEY_LEN (MUSIG_KEY_LEN + BIP377_TAP_LEAF_HASH_LEN)
+
+/* The BIP-373 key participant | aggregate [| leaf_hash] of a MuSig2 entry. */
+static void musig_entry_key(const struct wally_map_item *item,
+                            uint8_t *participant, uint8_t *aggregate,
+                            uint8_t *has_leaf_hash, uint8_t *leaf_hash) {
+  memcpy(participant, item->key, BIP377_PUBLIC_KEY_LEN);
+  memcpy(aggregate, item->key + BIP377_PUBLIC_KEY_LEN, BIP377_PUBLIC_KEY_LEN);
+  *has_leaf_hash = item->key_len == MUSIG_LEAF_KEY_LEN;
+  if (*has_leaf_hash)
+    memcpy(leaf_hash, item->key + MUSIG_KEY_LEN, BIP377_TAP_LEAF_HASH_LEN);
+}
+
+/* A PSBT_IN_MUSIG2_PUB_NONCE entry. */
+static bool musig_pub_nonce_entry(const struct wally_map_item *item,
+                                  bip377_signature *sig) {
+  bip377_musig_pub_nonce *nonce = &sig->value.musig_pub_nonce;
+  if (item->value_len != sizeof(nonce->nonce))
+    return false;
+  musig_entry_key(item, nonce->participant, nonce->aggregate,
+                  &nonce->has_leaf_hash, nonce->leaf_hash);
+  memcpy(nonce->nonce, item->value, sizeof(nonce->nonce));
+  return true;
+}
+
+/* A PSBT_IN_MUSIG2_PARTIAL_SIG entry. */
+static bool musig_partial_sig_entry(const struct wally_map_item *item,
+                                    bip377_signature *sig) {
+  bip377_musig_partial_sig *partial_sig = &sig->value.musig_partial_sig;
+  if (item->value_len != sizeof(partial_sig->signature))
+    return false;
+  musig_entry_key(item, partial_sig->participant, partial_sig->aggregate,
+                  &partial_sig->has_leaf_hash, partial_sig->leaf_hash);
+  memcpy(partial_sig->signature, item->value, sizeof(partial_sig->signature));
+  return true;
+}
+
+/* Round 1 replaces a public nonce the request already had under the same key,
+ * so the value counts too. */
+static bool map_contains_item(const struct wally_map *map,
+                              const struct wally_map_item *item) {
+  size_t found = 0;
+  if (wally_map_find(map, item->key, item->key_len, &found) != WALLY_OK ||
+      found == 0)
+    return false;
+  const struct wally_map_item *held = &map->items[found - 1];
+  return held->value_len == item->value_len &&
+         memcmp(held->value, item->value, item->value_len) == 0;
+}
+
+/* The entries of `map` whose participant is ours and that `orig_map`, NULL when
+ * there is none, does not hold yet, as `kind` signatures. */
+static bool append_musig_entries(const struct wally_psbt *psbt,
+                                 size_t input_index,
+                                 const struct wally_map *map,
+                                 const struct wally_map *orig_map, uint8_t kind,
+                                 bip377_signature **signatures, size_t *len,
+                                 size_t *cap) {
+  for (size_t j = 0; j < map->num_items; j++) {
+    const struct wally_map_item *item = &map->items[j];
+    if ((item->key_len != MUSIG_KEY_LEN &&
+         item->key_len != MUSIG_LEAF_KEY_LEN) ||
+        (orig_map && map_contains_item(orig_map, item)) ||
+        !musig_psbt_is_own_participant(psbt, input_index, item->key))
+      continue;
+    bip377_signature sig = {.input_index = (uint32_t)input_index, .kind = kind};
+    bool filled = kind == BIP377_SIGNATURE_MUSIG_PUB_NONCE
+                      ? musig_pub_nonce_entry(item, &sig)
+                      : musig_partial_sig_entry(item, &sig);
+    if (!filled || !append_signature(signatures, len, cap, &sig))
+      return false;
+  }
+  return true;
 }
 
 static bool collect_signatures(const struct wally_psbt *psbt,
@@ -1068,11 +1387,53 @@ static bool collect_signatures(const struct wally_psbt *psbt,
         return false;
       }
     }
+
+    if (!append_musig_entries(psbt, input_index, &input->musig2_pubnonces,
+                              orig_input ? &orig_input->musig2_pubnonces : NULL,
+                              BIP377_SIGNATURE_MUSIG_PUB_NONCE, &signatures,
+                              &len, &cap) ||
+        !append_musig_entries(
+            psbt, input_index, &input->musig2_partial_sigs,
+            orig_input ? &orig_input->musig2_partial_sigs : NULL,
+            BIP377_SIGNATURE_MUSIG_PARTIAL_SIG, &signatures, &len, &cap)) {
+      free_signature_list(signatures, len);
+      return false;
+    }
   }
 
   *signatures_out = signatures;
   *len_out = len;
   return true;
+}
+
+// The ECDH shares and DLEQ proofs Kern contributed: global when it holds
+// every eligible input, else one per eligible input it holds
+static bool append_sp_shares(const struct wally_psbt *psbt,
+                             bip377_signature **signatures, size_t *len,
+                             size_t *cap) {
+  sp_share_t *shares = NULL;
+  size_t count = 0;
+  if (!sp_psbt_shares_alloc(psbt, wallet_is_testnet(), &shares, &count))
+    return false;
+  bool ok = true;
+  for (size_t i = 0; ok && i < count; i++) {
+    uint32_t input_index = (uint32_t)shares[i].input_index;
+    bip377_signature share = {.input_index = input_index,
+                              .kind = BIP377_SIGNATURE_SP_ECDH_SHARE};
+    share.value.sp_ecdh_share.global = shares[i].global;
+    memcpy(share.value.sp_ecdh_share.scan_key, shares[i].scan, SP_PUBKEY_LEN);
+    memcpy(share.value.sp_ecdh_share.share, shares[i].share, SP_PUBKEY_LEN);
+    bip377_signature proof = {.input_index = input_index,
+                              .kind = BIP377_SIGNATURE_SP_DLEQ_PROOF};
+    proof.value.sp_dleq_proof.global = shares[i].global;
+    memcpy(proof.value.sp_dleq_proof.scan_key, shares[i].scan, SP_PUBKEY_LEN);
+    memcpy(proof.value.sp_dleq_proof.proof, shares[i].proof,
+           BIP377_DLEQ_PROOF_LEN);
+    ok = append_signature(signatures, len, cap, &share) &&
+         append_signature(signatures, len, cap, &proof);
+  }
+  free(shares);
+  return ok;
 }
 
 static void answer_signatures(const struct wally_psbt *psbt) {
@@ -1092,6 +1453,15 @@ static void answer_signatures(const struct wally_psbt *psbt) {
                         "Signature extraction failed");
     return;
   }
+  // While another signer owes a share there is no signature, only shares
+  size_t cap = len;
+  if (sp_psbt_has_outputs(psbt) &&
+      !append_sp_shares(psbt, &signatures, &len, &cap)) {
+    free_signature_list(signatures, len);
+    show_error_response(BIP377_RESPONSE_ERROR_INTERNAL,
+                        "Silent payment share extraction failed");
+    return;
+  }
   if (len == 0) {
     free_signature_list(signatures, len);
     show_error_response(BIP377_RESPONSE_ERROR_NOTHING_TO_SIGN,
@@ -1108,16 +1478,13 @@ static void answer_signatures(const struct wally_psbt *psbt) {
 }
 
 static void answer_psbt(struct wally_psbt *psbt) {
-  if (ctx.request->body.sign.accept_trimmed)
-    psbt_trim(psbt);
+  if (ctx.request->body.sign.accept_trimmed && !psbt_trim(psbt)) {
+    show_error_response(BIP377_RESPONSE_ERROR_INTERNAL, "PSBT encode failed");
+    return;
+  }
   size_t signed_len = 0;
   uint8_t *signed_bytes = NULL;
-  bool encoded = wally_psbt_get_length(psbt, 0, &signed_len) == WALLY_OK &&
-                 (signed_bytes = malloc(signed_len)) != NULL &&
-                 wally_psbt_to_bytes(psbt, 0, signed_bytes, signed_len,
-                                     &signed_len) == WALLY_OK;
-  if (!encoded) {
-    free(signed_bytes);
+  if (!sp_psbt_serialize_alloc(psbt, &signed_bytes, &signed_len)) {
     show_error_response(BIP377_RESPONSE_ERROR_INTERNAL, "PSBT encode failed");
     return;
   }
@@ -1165,13 +1532,54 @@ static void sign_failed_cb(scan_psbt_failure_t failure, const char *message,
   show_response_with_done(&response, return_from_signing_response);
 }
 
+// Whose account an sp() descriptor is: ours, on our network or the other one,
+// or not ours
+static sp_account_t sp_descriptor_account(const char *descriptor) {
+  bool testnet = wallet_is_testnet();
+  if (sp_descriptor_is_ours(descriptor, testnet))
+    return SP_ACCOUNT_OURS;
+  if (sp_descriptor_is_ours(descriptor, !testnet))
+    return SP_ACCOUNT_OTHER_NETWORK;
+  return SP_ACCOUNT_NOT_OURS;
+}
+
+// True for an account of our spend key, whose scan key, when not ours, the
+// review then pairs with our spend key, else the error is answered
+static bool sign_sp_account_ok(const bip377_sp_keys *sp) {
+  sp_account_t account = request_sp_account(sp);
+  if (!sp_account_ok(account))
+    return false;
+  const unsigned char *scan_key = scan_key_not_ours(sp, account);
+  if (scan_key && !registry_sp_name_scan_key(scan_key)) {
+    show_error_response(BIP377_RESPONSE_ERROR_DESCRIPTOR_REGISTRATION_FAILED,
+                        "Too many silent payment accounts");
+    return false;
+  }
+  return true;
+}
+
 // True when `descriptor` names a loaded entry, which its scripts are then
-// reviewed under, else the error is answered
+// reviewed under, or an account of our spend key, else the error is answered
 static bool sign_descriptor_ok(const bip377_descriptor *descriptor) {
   if (descriptor->proof.ptr) {
     show_foreign_proof_error();
     return false;
   }
+  const bip377_descriptor_body *body = descriptor->body;
+  // A registered alias names what it was registered for, whatever the body
+  if (registry_sp_alias_exists(descriptor->alias))
+    return true;
+  if (body && body->tag == BIP377_DESCRIPTOR_SP_KEYS &&
+      !registry_find_by_id(descriptor->alias))
+    return sign_sp_account_ok(&body->value.sp_keys);
+  char *descriptor_str = request_descriptor_alloc(body);
+  // An sp() descriptor carries our scan secret and is never registered
+  if (sp_descriptor_is_sp(descriptor_str)) {
+    sp_account_t account = sp_descriptor_account(descriptor_str);
+    SECURE_FREE_STRING(descriptor_str);
+    return sp_account_ok(account);
+  }
+  free(descriptor_str);
   const registry_entry_t *entry = NULL;
   uint8_t error =
       resolve_descriptor(descriptor->alias, descriptor->body, &entry);
@@ -1183,21 +1591,29 @@ static bool sign_descriptor_ok(const bip377_descriptor *descriptor) {
   return true;
 }
 
-// A PSBT needing a capability Kern does not advertise: a silent payment send
-// or spend, or MuSig2 keys
-static bool refuse_unsupported_psbt(const bip377_sign *req) {
-  struct wally_psbt *psbt = NULL;
-  // Loose, as a silent payment output has no script until a signer derives it
-  bool unsupported = kern_psbt_from_bytes(req->psbt.ptr, req->psbt.len,
-                                          WALLY_PSBT_PARSE_FLAG_LOOSE |
-                                              WALLY_PSBT_PARSE_FLAG_COMPLETE,
-                                          &psbt) == WALLY_OK &&
-                     bip_flow_psbt_is_unsupported(psbt);
-  wally_psbt_free(psbt);
-  if (unsupported)
-    show_error_response(BIP377_RESPONSE_ERROR_UNSUPPORTED_OPERATION,
-                        "Silent payments and MuSig2 are not supported");
-  return unsupported;
+/* A MuSig2 session or step refused before the user is asked. */
+static bool refuse_musig_request(const bip377_sign *req) {
+  switch (musig_psbt_check_request(req->psbt.ptr, req->psbt.len,
+                                   wallet_is_testnet())) {
+  case MUSIG_PSBT_OK:
+    return false;
+  case MUSIG_PSBT_ERR_SESSION:
+    show_error_response(BIP377_RESPONSE_ERROR_MUSIG_SESSION,
+                        "MuSig2 session missing, consumed or mismatched");
+    return true;
+  case MUSIG_PSBT_ERR_NOTHING:
+    show_error_response(BIP377_RESPONSE_ERROR_NOTHING_TO_SIGN,
+                        "Waiting for another participant's MuSig2 nonce");
+    return true;
+  case MUSIG_PSBT_ERR_INVALID:
+    show_error_response(BIP377_RESPONSE_ERROR_INVALID_PSBT,
+                        "Invalid MuSig2 fields");
+    return true;
+  case MUSIG_PSBT_ERR_INTERNAL:
+  default:
+    show_error_response(BIP377_RESPONSE_ERROR_INTERNAL, "MuSig2 check failed");
+    return true;
+  }
 }
 
 static void handle_sign(void) {
@@ -1206,11 +1622,110 @@ static void handle_sign(void) {
     if (!sign_descriptor_ok(&req->descriptors.ptr[i]))
       return;
   }
-  if (refuse_unsupported_psbt(req))
+  if (refuse_musig_request(req))
     return;
   scan_review_psbt(ctx.parent, req->psbt.ptr, req->psbt.len, ctx.return_cb,
                    return_from_signing_response, signed_psbt_cb, sign_failed_cb,
                    NULL);
+}
+
+/* The optional DESCRIPTOR names a descriptor whose musig() has our key at the
+ * request's path as a participant. */
+static bool prepare_descriptor_ok(const bip377_prepare_nonces *req) {
+  const bip377_descriptor_body *body = req->descriptor->body;
+  if (body && body->tag == BIP377_DESCRIPTOR_SP_KEYS) {
+    show_descriptor_error(BIP377_RESPONSE_ERROR_UNSUPPORTED_DESCRIPTOR_FORM);
+    return false;
+  }
+  // Our silent payment account holds no MuSig2 key
+  if (registry_sp_alias_exists(req->descriptor->alias)) {
+    show_error_response(BIP377_RESPONSE_ERROR_MALFORMED_REQUEST,
+                        "Not a MuSig2 participant key of the descriptor");
+    return false;
+  }
+  const registry_entry_t *entry = NULL;
+  uint8_t error =
+      resolve_descriptor(req->descriptor->alias, req->descriptor->body, &entry);
+  if (error) {
+    show_descriptor_error(error);
+    return false;
+  }
+  if (!musig_psbt_is_participant_path(entry->desc, req->derivation_path.ptr,
+                                      req->derivation_path.len)) {
+    show_error_response(BIP377_RESPONSE_ERROR_MALFORMED_REQUEST,
+                        "Not a MuSig2 participant key of the descriptor");
+    return false;
+  }
+  return true;
+}
+
+static void show_issue_error(nonce_cache_result_t result) {
+  switch (result) {
+  case NONCE_CACHE_ERR_SESSION:
+    show_error_response(BIP377_RESPONSE_ERROR_MUSIG_SESSION,
+                        "Nonce session missing or mismatched");
+    break;
+  case NONCE_CACHE_ERR_INVALID:
+    show_error_response(BIP377_RESPONSE_ERROR_MALFORMED_REQUEST,
+                        "Invalid nonce request");
+    break;
+  case NONCE_CACHE_OK:
+  case NONCE_CACHE_ERR_INTERNAL:
+  default:
+    show_error_response(BIP377_RESPONSE_ERROR_INTERNAL,
+                        "Nonce issuance failed");
+    break;
+  }
+}
+
+static void handle_prepare_nonces(void) {
+  const bip377_prepare_nonces *req = &ctx.request->body.prepare_nonces;
+  if (req->descriptor && !prepare_descriptor_ok(req))
+    return;
+  bnc_issuance issuance = {
+      .has_session_ref = req->has_session_ref,
+      .inputs = req->max_inputs,
+      .start = req->start,
+      .end = req->has_end ? req->end : req->start,
+  };
+  memcpy(issuance.session_id, req->session_id, sizeof(issuance.session_id));
+  memcpy(issuance.session_ref, req->session_ref, sizeof(issuance.session_ref));
+
+  /* The codec rejects an empty input count and a reversed range */
+  size_t count = (size_t)(issuance.end - issuance.start) + 1;
+  if (count > SIZE_MAX / sizeof(bip377_pub_nonce) / issuance.inputs) {
+    show_error_response(BIP377_RESPONSE_ERROR_MALFORMED_REQUEST,
+                        "Too many nonces");
+    return;
+  }
+  count *= issuance.inputs;
+  bip377_pub_nonce *nonces = calloc(count, sizeof(*nonces));
+  if (!nonces) {
+    show_error_response(BIP377_RESPONSE_ERROR_INTERNAL, "Out of memory");
+    return;
+  }
+  nonce_cache_issued_t issued;
+  nonce_cache_result_t result =
+      nonce_cache_issue(&issuance, !req->has_session_id,
+                        req->derivation_path.ptr, req->derivation_path.len,
+                        (uint8_t *)nonces, count * sizeof(*nonces), &issued);
+  if (result != NONCE_CACHE_OK) {
+    free(nonces);
+    show_issue_error(result);
+    return;
+  }
+
+  bip377_response response;
+  fill_response_header(&response);
+  bip377_nonces_prepared *prepared = &response.body.nonces_prepared;
+  prepared->has_session = issued.new_session;
+  memcpy(prepared->session_id, issued.session_id, sizeof(prepared->session_id));
+  memcpy(prepared->session_ref, issued.session_ref,
+         sizeof(prepared->session_ref));
+  prepared->nonces.ptr = nonces;
+  prepared->nonces.len = count;
+  show_response(&response);
+  free(nonces);
 }
 
 static void unregister_confirm_cb(bool confirmed, void *user_data) {
@@ -1231,6 +1746,30 @@ static void unregister_confirm_cb(bool confirmed, void *user_data) {
   show_response(&response);
 }
 
+// Our silent payment account under `alias`: our fingerprint, our spend key
+// and whether its scan key is not ours
+static void confirm_sp_unregister(const char *alias) {
+  char fingerprint[9];
+  uint32_t spend_path[SP_PATH_DEPTH];
+  char spend[64];
+  sp_account_key_path(wallet_is_testnet(), SP_SPEND_BRANCH, spend_path);
+  if (!key_get_fingerprint_hex(fingerprint) ||
+      !bip32_path_format(spend_path, SP_PATH_DEPTH, spend, sizeof(spend))) {
+    show_error_response(BIP377_RESPONSE_ERROR_INTERNAL, "Key failed");
+    return;
+  }
+  char msg[192];
+  snprintf(msg, sizeof(msg),
+           "Unregister silent payment keys?\n\nAlias: %s\nFingerprint: "
+           "%s\nSpend key: %s%s",
+           alias, fingerprint, spend,
+           registry_sp_alias_scan_key(alias)
+               ? "\nScan key: external, not this device's"
+               : "");
+  dialog_show_danger_confirm(msg, unregister_confirm_cb, NULL,
+                             DIALOG_STYLE_OVERLAY);
+}
+
 // The user confirms the alias and what it names before it is removed
 static void handle_unregister(void) {
   const char *alias = ctx.request->body.unregister_descriptor.descriptor_alias;
@@ -1239,21 +1778,14 @@ static void handle_unregister(void) {
     if (!descriptor_loader_confirm_unregister(entry, unregister_confirm_cb))
       show_error_response(BIP377_RESPONSE_ERROR_INTERNAL,
                           "Descriptor review failed");
+  } else if (registry_sp_alias_exists(alias)) {
+    confirm_sp_unregister(alias);
   } else {
     show_descriptor_error(BIP377_RESPONSE_ERROR_UNKNOWN_DESCRIPTOR_ALIAS);
   }
 }
 
 static void dispatch_request(void) {
-  uint8_t unsupported = bip_flow_unsupported_error(ctx.request);
-  if (unsupported) {
-    const char *message =
-        unsupported == BIP377_RESPONSE_ERROR_UNSUPPORTED_OPERATION
-            ? "MuSig2 is not supported"
-            : "Silent payment descriptors are not supported";
-    show_error_response(unsupported, message);
-    return;
-  }
   switch (ctx.request->message_type) {
   case BIP377_MESSAGE_GET_INFO:
     handle_get_info();
@@ -1270,8 +1802,14 @@ static void dispatch_request(void) {
   case BIP377_MESSAGE_SIGNING:
     handle_sign();
     break;
+  case BIP377_MESSAGE_NONCE_PREPARATION:
+    handle_prepare_nonces();
+    break;
   case BIP377_MESSAGE_UNREGISTER_DESCRIPTOR:
     handle_unregister();
+    break;
+  case BIP377_MESSAGE_GET_SP_DESCRIPTOR:
+    handle_get_sp_descriptor();
     break;
   default:
     show_error_response(BIP377_RESPONSE_ERROR_UNSUPPORTED_OPERATION,
